@@ -9,9 +9,16 @@ from typing import Any
 SUBJECT_TYPES = {
     "SUBJECT", "COMPANY", "PERSON", "PFCOMPANY", "PFUND", "SECURITY",
     "ACCOUNT", "ACTOR", "BANK", "LEGAL_REP", "DIRECTOR", "SUPERVISOR", "EXECUTIVE",
+    "ENTITY", "ADVANTAGEHOLDER", "DISADVANTAGEHOLDER",
+    "EXCHANGE", "PLATFORM", "AI_PROVIDER",
 }
-VIOLATION_TYPES = {"EVENT", "SUB_EVENT", "ACTION", "RISKFEATURE", "RISKFACTOR", "TIME"}
-REGULATION_TYPES = {"REGULATION", "LAW", "SECTION", "CHAPTER", "REGULATOR", "REGULATORYAUTHORITY"}
+VIOLATION_TYPES = {"EVENT", "SUB_EVENT", "SUBEVENT", "RISKFEATURE", "RISKFACTOR", "TIME", "FEATURE"}
+REGULATION_TYPES = {
+    "REGULATION", "LAW", "SECTION", "CHAPTER", "REGULATOR", "REGULATORYAUTHORITY",
+    "ACTION", "PARTYWITHRESPONSIBILITY", "RESPONSIBILITY", "RESTRICTION",
+    "PUNISHMENTMEASURE", "PUNISHMENT", "VIOLATION", "TITLE",
+    "ADVANTAGE", "INFLUENCE", "MEANS",
+}
 
 
 @dataclass
@@ -80,6 +87,14 @@ def _node_name(node: dict[str, Any]) -> str:
         or props.get("SHORT_NAME")
         or props.get("abbr")
         or props.get("ALIAS")
+        # Event / Feature / Regulation layer name fields
+        or props.get("EVENT_NM") or props.get("EVENT_NAME")
+        or props.get("event_title") or props.get("event_name")
+        or props.get("feature_name") or props.get("RiskFactor")
+        or props.get("LAW_NM") or props.get("LAW_NAME")
+        or props.get("law_name") or props.get("doc_title")
+        or props.get("regulation_title") or props.get("REGULATION_NM")
+        or props.get("ACTION_NM") or props.get("PUNISHMENT_NM")
         or node.get("id")
         or ""
     )
@@ -91,7 +106,11 @@ def _node_type(node: dict[str, Any]) -> str:
         labels = node.get("labels")
         if isinstance(labels, list) and labels:
             node_type = labels[-1]
-    return str(node_type or "").upper()
+    raw = str(node_type or "").upper()
+    # Normalize known aliases: SubEvent ↔ SUB_EVENT
+    if raw == "SUBEVENT":
+        return "SUB_EVENT"
+    return raw
 
 
 class OnlineReportContextBuilder:

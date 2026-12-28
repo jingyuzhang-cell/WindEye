@@ -2,7 +2,6 @@ import {
   BuildOutlined,
   CheckCircleOutlined,
   CloseCircleOutlined,
-  CloudDownloadOutlined,
   CloudUploadOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
@@ -11,7 +10,6 @@ import {
   LoadingOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
-  SearchOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
@@ -29,12 +27,10 @@ import {
   Progress,
   Radio,
   Row,
-  Select,
   Space,
   Statistic,
   Steps,
   Table,
-  Tabs,
   Tag,
   Timeline,
   Tooltip,
@@ -47,12 +43,6 @@ import {
   EDGE_STYLE_MAP,
   FACTOR_TYPE_MAP,
 } from '../graphConfig';
-import { useCrawlStore } from '../DataCollection/store/crawlStore';
-import { useCrawlSSE } from '../DataCollection/hooks/useCrawlSSE';
-import QuickInputPanel from '../DataCollection/components/QuickInputPanel';
-import CrawlProgress from '../DataCollection/components/CrawlProgress';
-import CrawlResult from '../DataCollection/components/CrawlResult';
-
 const { Dragger } = Upload;
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -197,7 +187,7 @@ interface JsonArtifact {
 
 // ─── Constants ───────────────────────────────────────────────────────
 const STAGES: StageDef[] = [
-  { key: 'data_import', title: '第一步：爬虫抽取 / 数据导入', icon: <CloudUploadOutlined />, description: '采集、上传与文件解析' },
+  { key: 'data_import', title: '第一步：数据导入', icon: <CloudUploadOutlined />, description: '文件上传与解析' },
   { key: 'event_extraction', title: '第二步-1：风险事件 Dify', icon: <ThunderboltOutlined />, description: '将第一步得到的文件送入风险事件 Dify 工作流' },
   { key: 'feature_extraction', title: '第二步：Dify 生成 JSON / 手动入库', icon: <ExclamationCircleOutlined />, description: '风险事件 Dify、特征层 Dify、JSON 导入 Neo4j 分步执行' },
 ];
@@ -224,13 +214,6 @@ const getStageTitle = (key: StageName) => getStageDef(key)?.title || key;
 const getMainStageKey = (key: StageName) => (
   key === 'data_import' ? 'data_import' : 'feature_extraction'
 );
-
-const CRAWLER_SOURCES = [
-  { value: 'risk_event_sse', label: '上交所风险事件', description: '上交所股票交易异常波动/诉讼仲裁/风险警示公告 PDF' },
-  { value: 'risk_event_szse', label: '深交所风险事件', description: '深交所自律监管措施公告 PDF' },
-  { value: 'risk_event_bse', label: '北交所风险事件', description: '北交所纪律处分公告 PDF' },
-  { value: 'risk_sentiment', label: '财经舆情', description: '证券之星财经新闻舆情 TXT 文件' },
-];
 
 const NODE_TYPE_COLORS: Record<string, string> = {
   COMPANY: '#FFC101', PERSON: '#1890FF', PFCOMPANY: '#722ED1',
@@ -267,40 +250,13 @@ const PolicyRegulationPage: React.FC = () => {
   // UI state
   const [uploadedFiles, setUploadedFiles] = useState<any[]>([]);
   const [selectedCrawlers, setSelectedCrawlers] = useState<string[]>([]);
-  const [scanLoading, setScanLoading] = useState(false);
-  const [scannedFiles, setScannedFiles] = useState<Record<string, { name: string; size: number; size_display: string }[]>>({});
   const [pipelineRunning, setPipelineRunning] = useState(false);
   const [running, setRunning] = useState(false);
   const [eventViewMode, setEventViewMode] = useState<'table' | 'timeline'>('table');
   const [selectedEvent, setSelectedEvent] = useState<ExtractedEvent | null>(null);
   const [importing, setImporting] = useState(false);
-  const [importTab, setImportTab] = useState<'upload' | 'crawl'>('upload');
   const [regulationFiles, setRegulationFiles] = useState<any[]>([]);
   const [regulationProcessing, setRegulationProcessing] = useState(false);
-
-  // ─── Crawl store / SSE (from DataCollection) ──────────────────────
-  const crawlRunning = useCrawlStore((s) => s.isRunning);
-  const crawlResult = useCrawlStore((s) => s.result);
-  const crawlDataType = useCrawlStore((s) => s.dataType);
-  const crawlSources = useCrawlStore((s) => s.sources);
-  const crawlKeywords = useCrawlStore((s) => s.keywords);
-  const crawlMaxPages = useCrawlStore((s) => s.maxPages);
-  const crawlMaxFiles = useCrawlStore((s) => s.maxFiles);
-  const { startCrawl, cancelCrawl } = useCrawlSSE();
-
-  const handleStartCrawl = () => {
-    const payload: any = {
-      mode: 'quick',
-      data_type: crawlDataType,
-      sources: crawlSources.length > 0 ? crawlSources : undefined,
-      keywords: crawlKeywords.length > 0 ? crawlKeywords : undefined,
-      max_pages: crawlMaxPages,
-      max_files: crawlMaxFiles,
-    };
-    // Switch right panel to show crawl progress
-    setActiveStage('data_import');
-    startCrawl(payload);
-  };
 
   // G6 refs
   const graphContainer = useRef<HTMLDivElement>(null);
@@ -357,7 +313,7 @@ const PolicyRegulationPage: React.FC = () => {
       }
       return true;
     } catch {
-      const message = '后端服务未连接，或还没有重启到最新版本。请确认 WindEye backend 在 http://localhost:8002 运行后再上传法规。';
+      const message = '后端服务未连接，或还没有重启到最新版本。请确认资本市场风险协同监管与可信安全评测工具后端在 http://localhost:8002 运行后再上传法规。';
       addLog('regulation', message, 'error');
       msg.error(message);
       return false;
@@ -563,34 +519,6 @@ const PolicyRegulationPage: React.FC = () => {
     addLog(stage, `记录 ${normalized.length} 条法规未命中信息，等待补充到法规知识库`, 'warning');
   };
 
-  const handleScanFiles = async () => {
-    if (selectedCrawlers.length === 0) {
-      msg.warning('请先选择数据源');
-      return;
-    }
-    setScanLoading(true);
-    const results: Record<string, any[]> = {};
-    for (const source of selectedCrawlers) {
-      try {
-        const res = await apiFetch(`/api/v1/pipeline/files/${source}`);
-        const data = await res.json();
-        if (data.files) {
-          results[source] = data.files;
-        }
-      } catch {
-        results[source] = [];
-      }
-    }
-    setScannedFiles(results);
-    setScanLoading(false);
-    const total = Object.values(results).reduce((a, b) => a + b.length, 0);
-    if (total === 0) {
-      msg.info('所选数据源中没有待处理文件');
-    } else {
-      msg.success(`扫描完成: 共 ${total} 个文件`);
-    }
-  };
-
   // ─── Map real pipeline results to rendering state ────────────────────
   const populateStageResults = (stages: Record<string, any>) => {
     // Extract entities from the extract stage
@@ -759,13 +687,6 @@ const PolicyRegulationPage: React.FC = () => {
       recordCount: item.chars || 0,
     }));
     setDataSources(parsedDocs);
-    setScannedFiles({
-      [UPLOADED_SOURCE_KEY]: (data.saved || []).map((item: any) => ({
-        name: item.savedName || item.name,
-        size: item.size || 0,
-        size_display: item.size ? `${Math.max(1, Math.round(item.size / 1024))}KB` : '-',
-      })),
-    });
     setPipelineRunning(false);
     setRunning(false);
     setBuildStatus('paused');
@@ -798,7 +719,7 @@ const PolicyRegulationPage: React.FC = () => {
 
   const handleStartBuild = async () => {
     if (uploadedFiles.length === 0 && selectedCrawlers.length === 0) {
-      msg.warning('请先上传PDF文件或选择爬虫数据源');
+      msg.warning('请先上传法规文件');
       return;
     }
     try {
@@ -849,7 +770,7 @@ const PolicyRegulationPage: React.FC = () => {
 
       // Stage name mapping for UI display
       const STAGE_PROGRESS: Record<string, { label: string; pct: number }> = {
-        crawl: { label: '数据采集', pct: 15 },
+        crawl: { label: '文件准备', pct: 15 },
         parse: { label: '文档解析', pct: 25 },
         extract: { label: '实体抽取', pct: 40 },
         link: { label: '实体链接', pct: 55 },
@@ -870,7 +791,7 @@ const PolicyRegulationPage: React.FC = () => {
             setBuildStatus('paused');
             setOverallProgress(100);
             setActiveStage('feature_extraction');
-            addLog('data_import', '第一步完成：爬虫抽取和数据导入完成，源文件已保留，可进入风险事件 Dify', 'success');
+            addLog('data_import', '第一步完成：文件上传和数据导入完成，源文件已保留，可进入后续处理', 'success');
 
             // Fetch real entity data from the pipeline
             try {
@@ -906,8 +827,6 @@ const PolicyRegulationPage: React.FC = () => {
             setBuildHistory((prev) => [record, ...prev]);
             saveBuildLogToBackend(record);
 
-            // Refresh scan results
-            setScannedFiles({});
           } else if (statusData.current_run) {
             const run = statusData.current_run;
             const stage = run.stage || '';
@@ -1216,7 +1135,7 @@ const PolicyRegulationPage: React.FC = () => {
     } catch (err: any) {
       const rawMessage = err?.message || String(err);
       const friendlyMessage = rawMessage.includes('Failed to fetch')
-        ? '法规处理失败：无法连接 WindEye 后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
+        ? '法规处理失败：无法连接资本市场风险协同监管与可信安全评测工具后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
         : `法规处理失败: ${rawMessage}`;
       addLog('regulation', friendlyMessage, 'error');
       msg.error(friendlyMessage);
@@ -1246,9 +1165,6 @@ const PolicyRegulationPage: React.FC = () => {
     setUploadedFiles([]);
     setSelectedCrawlers([]);
     setRegulationFiles([]);
-    setScannedFiles({});
-    setImportTab('upload');
-    useCrawlStore.getState().reset();
     msg.info('已重置');
   };
 
@@ -1346,7 +1262,7 @@ const PolicyRegulationPage: React.FC = () => {
     <Card
       size="small"
       style={{ marginBottom: 16, borderColor: '#d3adf7', background: '#fcfaff' }}
-      bodyStyle={{ padding: '14px 18px' }}
+      styles={{ body: { padding: '14px 18px' } }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
         <Space direction="vertical" size={2} style={{ flex: 1, minWidth: 320 }}>
@@ -1388,175 +1304,50 @@ const PolicyRegulationPage: React.FC = () => {
   // ─── Render: left panel ───────────────────────────────────────────
   const renderLeftPanel = () => (
     <div style={{ height: '100%', overflow: 'auto' }}>
-      {/* Unified Data Import Card */}
-      <Card size="small" title="第一步：爬虫抽取和数据导入" style={{ marginBottom: 12 }}>
-        <Tabs
-          activeKey={importTab}
-          onChange={(key) => { setImportTab(key as 'upload' | 'crawl'); }}
-          size="small"
-          items={[
-            {
-              key: 'upload',
-              label: '文件上传',
-              children: (
-                <div>
-                  <div style={{ marginBottom: 12 }}>
-                    <div style={{ marginBottom: 6, fontWeight: 500, fontSize: 13 }}>PDF 文档上传</div>
-                    <Dragger
-                      multiple
-                      accept=".pdf,.docx,.txt"
-                      fileList={uploadedFiles}
-                      onChange={({ fileList }) => {
-                        setUploadedFiles(fileList);
-                        if (fileList.length > 0 && buildStatus !== 'running') {
-                          setBuildStatus('idle');
-                          setOverallProgress(0);
-                          setActiveStage('data_import');
-                        }
-                      }}
-                      beforeUpload={() => false}
-                      disabled={running || pipelineRunning}
-                      style={{ borderRadius: 8 }}
-                    >
-                      <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                      <p className="ant-upload-text">点击或拖拽文件到此区域上传</p>
-                      <p className="ant-upload-hint">支持 PDF、DOCX、TXT 格式</p>
-                    </Dragger>
-                  </div>
+      <Card size="small" title="第一步：数据导入" style={{ marginBottom: 12 }}>
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ marginBottom: 6, fontWeight: 500, fontSize: 13 }}>法规文件上传</div>
+          <Dragger
+            multiple
+            accept=".pdf,.docx,.txt"
+            fileList={uploadedFiles}
+            onChange={({ fileList }) => {
+              setUploadedFiles(fileList);
+              if (fileList.length > 0 && buildStatus !== 'running') {
+                setBuildStatus('idle');
+                setOverallProgress(0);
+                setActiveStage('data_import');
+              }
+            }}
+            beforeUpload={() => false}
+            disabled={running || pipelineRunning}
+            style={{ borderRadius: 8 }}
+          >
+            <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+            <p className="ant-upload-text">点击或拖拽文件到此区域上传</p>
+            <p className="ant-upload-hint">支持 PDF、DOCX、TXT 格式</p>
+          </Dragger>
+        </div>
 
-                  <div style={{ display: 'none' }}>
-                    <div style={{ marginBottom: 6, fontWeight: 500, fontSize: 13 }}>
-                      已爬取数据源
-                      <Tag color="blue" style={{ marginLeft: 6, fontSize: 11 }}>选择后扫描文件并完成第一步</Tag>
-                    </div>
-                    <Select
-                      mode="multiple"
-                      placeholder="选择数据源..."
-                      value={selectedCrawlers}
-                      onChange={(vals) => { setSelectedCrawlers(vals); setScannedFiles({}); }}
-                      disabled={running || pipelineRunning}
-                      style={{ width: '100%' }}
-                      options={CRAWLER_SOURCES.map((s) => ({
-                        value: s.value,
-                        label: (
-                          <Tooltip title={s.description}>
-                            {s.label}
-                          </Tooltip>
-                        ),
-                      }))}
-                    />
-                    <div style={{ marginTop: 8 }}>
-                      <Button
-                        icon={<SearchOutlined />}
-                        size="small"
-                        loading={scanLoading}
-                        onClick={handleScanFiles}
-                        disabled={running || pipelineRunning || selectedCrawlers.length === 0}
-                      >
-                        扫描已爬取文件
-                      </Button>
-                      {Object.keys(scannedFiles).length > 0 && (
-                        <div style={{ marginTop: 8 }}>
-                          {Object.entries(scannedFiles).map(([source, files]) => (
-                            <div key={source} style={{ marginBottom: 4 }}>
-                              <div style={{ fontSize: 12, fontWeight: 500, color: '#64748b', marginBottom: 4 }}>
-                                {CRAWLER_SOURCES.find((s) => s.value === source)?.label || source}
-                                <Tag color="blue" style={{ marginLeft: 6 }}>{files.length} 个文件</Tag>
-                              </div>
-                              {files.length > 0 && (
-                                <div style={{ maxHeight: 100, overflow: 'auto', background: '#f8fafc', borderRadius: 4, padding: '4px 8px' }}>
-                                  {files.map((f: any, i: number) => (
-                                    <div key={i} style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace', display: 'flex', justifyContent: 'space-between' }}>
-                                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{f.name}</span>
-                                      <span>{f.size_display}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-                    {buildStatus === 'idle' && (
-                      <Button
-                        type="primary"
-                        icon={<PlayCircleOutlined />}
-                        onClick={handleStartBuild}
-                        loading={pipelineRunning}
-                        disabled={uploadedFiles.length === 0 && selectedCrawlers.length === 0}
-                      >
-                        执行第一步
-                      </Button>
-                    )}
-                    {(buildStatus === 'completed' || buildStatus === 'failed' || buildStatus === 'paused') && (
-                      <Button icon={<ReloadOutlined />} onClick={handleReset}>重新构建</Button>
-                    )}
-                    {(buildStatus === 'running' || pipelineRunning) && (
-                      <Button danger icon={<CloseCircleOutlined />} onClick={handleReset}>取消</Button>
-                    )}
-                  </Space>
-                </div>
-              ),
-            },
-            {
-              key: 'crawl',
-              label: '数据采集',
-              children: (
-                <div>
-                  <QuickInputPanel />
-
-                  <div style={{ marginTop: 16, textAlign: 'right' }}>
-                    <Space>
-                      {crawlRunning ? (
-                        <Button danger size="small" icon={<CloseCircleOutlined />} onClick={cancelCrawl}>
-                          取消采集
-                        </Button>
-                      ) : (
-                        <Button
-                          type="primary"
-                          size="small"
-                          icon={<CloudDownloadOutlined />}
-                          onClick={handleStartCrawl}
-                        >
-                          开始采集
-                        </Button>
-                      )}
-                    </Space>
-                  </div>
-
-                  {crawlRunning && (
-                    <div style={{ marginTop: 8 }}>
-                      <Tag color="processing">采集进行中...</Tag>
-                    </div>
-                  )}
-                  {crawlResult && !crawlRunning && (
-                    <div style={{ marginTop: 8 }}>
-                      <Tag color="success">采集完成</Tag>
-                      <div style={{ marginTop: 4, fontSize: 12, color: '#64748b' }}>
-                        {crawlResult.total_files_downloaded} 文件 · {crawlResult.total_records} 记录 · 质量 {Math.round(crawlResult.quality_score * 100)}%
-                      </div>
-                      <Button
-                        size="small"
-                        type="link"
-                        onClick={() => {
-                          handleScanFiles();
-                          setImportTab('upload');
-                        }}
-                        style={{ marginTop: 4 }}
-                      >
-                        切换到文件上传，扫描并完成第一步
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ),
-            },
-          ]}
-        />
+        <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+          {buildStatus === 'idle' && (
+            <Button
+              type="primary"
+              icon={<PlayCircleOutlined />}
+              onClick={handleStartBuild}
+              loading={pipelineRunning}
+              disabled={uploadedFiles.length === 0}
+            >
+              执行第一步
+            </Button>
+          )}
+          {(buildStatus === 'completed' || buildStatus === 'failed' || buildStatus === 'paused') && (
+            <Button icon={<ReloadOutlined />} onClick={handleReset}>重新构建</Button>
+          )}
+          {(buildStatus === 'running' || pipelineRunning) && (
+            <Button danger icon={<CloseCircleOutlined />} onClick={handleReset}>取消</Button>
+          )}
+        </Space>
       </Card>
 
       {/* Pipeline Status Card */}
@@ -1709,113 +1500,64 @@ const PolicyRegulationPage: React.FC = () => {
   // ─── Render: Stage 1 - Data Import ─────────────────────────────────
   const renderDataImport = () => (
     <div>
-      {/* Crawl tab results display */}
-      {importTab === 'crawl' && (crawlRunning || crawlResult) ? (
-        <>
-          {crawlRunning && (
-            <Card title="采集进度" size="small" style={{ marginBottom: 16 }}>
-              <CrawlProgress />
-            </Card>
-          )}
-          {crawlResult && !crawlRunning && (
-            <Card title="采集结果" size="small" style={{ marginBottom: 16 }}>
-              <CrawlResult />
-              <div style={{ marginTop: 16, textAlign: 'center' }}>
-                <Space>
-                  <Button
-                    type="primary"
-                    icon={<SearchOutlined />}
-                    onClick={() => {
-                      handleScanFiles();
-                      setImportTab('upload');
-                    }}
-                  >
-                    扫描已爬取文件
-                  </Button>
-                  <Button
-                    icon={<CloudUploadOutlined />}
-                    onClick={() => setImportTab('upload')}
-                  >
-                    切换到文件上传
-                  </Button>
-                </Space>
+      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 16, fontWeight: 600 }}>数据导入结果</span>
+        <Space>
+          <Tag color="blue">文档数: {dataSources.length}</Tag>
+          <Tag color="green">总页数: {dataSources.reduce((a, b) => a + (b.pages || 0), 0)}</Tag>
+          <Tag color="purple">总字符: {dataSources.reduce((a, b) => a + (b.recordCount || 0), 0).toLocaleString()}</Tag>
+        </Space>
+      </div>
+
+      {dataSources.length === 0 ? (
+        pipelineRunning ? (
+          <Card size="small" style={{ background: '#f6ffed', border: '1px solid #b7eb8f' }}>
+            <div style={{ textAlign: 'center' }}>
+              <LoadingOutlined style={{ fontSize: 32, color: '#52c41a', marginBottom: 12 }} />
+              <div style={{ fontSize: 14, fontWeight: 500 }}>文件导入处理中</div>
+              <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                后端正在执行文件解析、主体识别、实体对齐与待入库 JSON 准备
               </div>
-            </Card>
-          )}
-        </>
+            </div>
+          </Card>
+        ) : (
+          <Empty description="尚未导入数据。请先在左侧上传法规文件，然后点击【执行第一步】。">
+            <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleStartBuild} disabled={uploadedFiles.length === 0}>
+              执行第一步
+            </Button>
+          </Empty>
+        )
       ) : (
-        <>
-          <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 16, fontWeight: 600 }}>
-              {importTab === 'crawl' ? '数据采集' : '数据导入结果'}
-            </span>
-            <Space>
-              <Tag color="blue">文档数: {dataSources.length}</Tag>
-              <Tag color="green">总页数: {dataSources.reduce((a, b) => a + (b.pages || 0), 0)}</Tag>
-              <Tag color="purple">总字符: {dataSources.reduce((a, b) => a + (b.recordCount || 0), 0).toLocaleString()}</Tag>
-            </Space>
-          </div>
+        <Table
+          dataSource={dataSources}
+          rowKey="id"
+          size="small"
+          pagination={false}
+          columns={[
+            { title: '文件名', dataIndex: 'name', key: 'name', render: (t: string) => <Space><FilePdfOutlined style={{ color: '#f5222d' }} />{t}</Space> },
+            { title: '类型', dataIndex: 'type', key: 'type', width: 80, render: (t: string) => <Tag>{t === 'pdf' ? 'PDF' : '文件'}</Tag> },
+            { title: '大小', dataIndex: 'size', key: 'size', width: 100, render: (s: number) => s ? `${(s / 1024 / 1024).toFixed(1)} MB` : '-' },
+            { title: '页数', dataIndex: 'pages', key: 'pages', width: 80, render: (p: number) => p ? `${p} 页` : '-' },
+            { title: '解析字符', dataIndex: 'recordCount', key: 'recordCount', width: 100, render: (c: number) => c ? c.toLocaleString() : '-' },
+            { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: (s: string) => {
+              const map: Record<string, { color: string; text: string }> = { pending: { color: 'default', text: '待解析' }, parsing: { color: 'processing', text: '解析中' }, done: { color: 'success', text: '已完成' }, error: { color: 'error', text: '失败' } };
+              return <Tag color={map[s]?.color}>{map[s]?.text || s}</Tag>;
+            }},
+          ]}
+        />
+      )}
 
-          {dataSources.length === 0 ? (
-            pipelineRunning ? (
-              <Card size="small" style={{ background: '#f6ffed', border: '1px solid #b7eb8f' }}>
-                <div style={{ textAlign: 'center' }}>
-                  <LoadingOutlined style={{ fontSize: 32, color: '#52c41a', marginBottom: 12 }} />
-                  <div style={{ fontSize: 14, fontWeight: 500 }}>ETL 流水线执行中</div>
-                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                    后端正在执行文件解析、主体识别、实体对齐与待入库 JSON 准备
-                  </div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                    处理完成后源文件会保留，供风险事件 Dify 使用
-                  </div>
-                </div>
-              </Card>
-            ) : (
-              <Empty description={importTab === 'crawl' ? '请先在左侧"数据采集"标签页中选择四个网站来源，然后点击"开始采集"' : '尚未导入数据。请先在左侧上传PDF文件或选择爬虫数据源，然后点击【执行第一步】或扫描文件后点击【运行爬虫抽取/导入】。'}>
-                <Space>
-                  {importTab === 'crawl' ? (
-                    <Button type="primary" icon={<CloudDownloadOutlined />} onClick={() => setImportTab('crawl')}>
-                      去数据采集
-                    </Button>
-                  ) : (
-                    <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleStartBuild}>执行第一步</Button>
-                  )}
-                </Space>
-              </Empty>
-            )
-          ) : (
-            <Table
-              dataSource={dataSources}
-              rowKey="id"
-              size="small"
-              pagination={false}
-              columns={[
-                { title: '文件名', dataIndex: 'name', key: 'name', render: (t: string, r: DataSource) => <Space><FilePdfOutlined style={{ color: '#f5222d' }} />{t}</Space> },
-                { title: '类型', dataIndex: 'type', key: 'type', width: 80, render: (t: string) => <Tag>{t === 'pdf' ? 'PDF' : t === 'crawl' ? '爬虫' : '已有'}</Tag> },
-                { title: '大小', dataIndex: 'size', key: 'size', width: 100, render: (s: number) => s ? `${(s / 1024 / 1024).toFixed(1)} MB` : '-' },
-                { title: '页数', dataIndex: 'pages', key: 'pages', width: 80, render: (p: number) => p ? `${p} 页` : '-' },
-                { title: '解析字符', dataIndex: 'recordCount', key: 'recordCount', width: 100, render: (c: number) => c ? c.toLocaleString() : '-' },
-                { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: (s: string) => {
-                  const map: Record<string, { color: string; text: string }> = { pending: { color: 'default', text: '待解析' }, parsing: { color: 'processing', text: '解析中' }, done: { color: 'success', text: '已完成' }, error: { color: 'error', text: '失败' } };
-                  return <Tag color={map[s]?.color}>{map[s]?.text || s}</Tag>;
-                }},
-              ]}
-            />
-          )}
-
-          {dataSources.length > 0 && (
-            <Collapse style={{ marginTop: 12 }} size="small" items={[
-              { key: 'preview', label: '文本分段预览', children: dataSources.map((ds) => (
-                <div key={ds.id} style={{ marginBottom: 12 }}>
-                  <div style={{ fontWeight: 500, marginBottom: 4 }}>{ds.name}</div>
-                  <div style={{ background: '#f8fafc', padding: 10, borderRadius: 6, fontSize: 12, color: '#64748b', maxHeight: 120, overflow: 'auto', whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
-                    【文档内容预览】文本解析结果，共识别 {ds.recordCount?.toLocaleString()} 个字符。
-                  </div>
-                </div>
-              )),
-            }]} />
-          )}
-        </>
+      {dataSources.length > 0 && (
+        <Collapse style={{ marginTop: 12 }} size="small" items={[
+          { key: 'preview', label: '文本分段预览', children: dataSources.map((ds) => (
+            <div key={ds.id} style={{ marginBottom: 12 }}>
+              <div style={{ fontWeight: 500, marginBottom: 4 }}>{ds.name}</div>
+              <div style={{ background: '#f8fafc', padding: 10, borderRadius: 6, fontSize: 12, color: '#64748b', maxHeight: 120, overflow: 'auto', whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
+                【文档内容预览】文本解析结果，共识别 {ds.recordCount?.toLocaleString()} 个字符。
+              </div>
+            </div>
+          )),
+        }]} />
       )}
     </div>
   );
@@ -2320,7 +2062,7 @@ const PolicyRegulationPage: React.FC = () => {
               </Space>
             }
             style={{ height: '100%' }}
-            bodyStyle={{ height: 'calc(100% - 48px)', overflow: 'auto' }}
+            styles={{ body: { height: 'calc(100% - 48px)', overflow: 'auto' } }}
           >
             {renderStageContent()}
           </Card>

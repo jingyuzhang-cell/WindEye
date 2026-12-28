@@ -16,7 +16,9 @@ interface AnalysisPanelProps {
 }
 
 export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ onClose }) => {
-  const { analysisResult, analysisQuery, isLoading, error } = useAgentStore()
+  const { riskReport, isLoading, error } = useAgentStore() as any
+  const analysisResult = riskReport as any
+  const analysisQuery = ''
   const backendChartRef = useRef<HTMLDivElement>(null)
   const chartInstance = useRef<echarts.ECharts | null>(null)
   const resizeObserver = useRef<ResizeObserver | null>(null)
@@ -118,7 +120,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({ onClose }) => {
       const headers = Object.keys(raw[0])
       const csvRows = [
         headers.join(','),
-        ...raw.map((row) =>
+        ...raw.map((row: any) =>
           headers
             .map((h) => {
               const val = row[h]

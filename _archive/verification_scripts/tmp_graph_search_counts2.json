@@ -1,0 +1,82 @@
+{
+  "xugong": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=%E5%BE%90%E5%B7%A5&depth=2&layer=all&limit=500",
+    "node_count": 11,
+    "edge_count": 499,
+    "label_counts": {
+      "Entity": 11,
+      "COMPANY": 11,
+      "NODE": 11
+    },
+    "has_event_label": 0,
+    "has_feature_label": 0,
+    "has_regulation_label": 0,
+    "first5_labels": [
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ]
+    ]
+  },
+  "hengda": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=%E6%81%92%E5%A4%A7&depth=2&layer=all&limit=500",
+    "node_count": 11,
+    "edge_count": 498,
+    "label_counts": {
+      "Entity": 11,
+      "COMPANY": 11,
+      "NODE": 11
+    },
+    "has_event_label": 0,
+    "has_feature_label": 0,
+    "has_regulation_label": 0,
+    "first5_labels": [
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ],
+      [
+        "Entity",
+        "COMPANY",
+        "NODE"
+      ]
+    ]
+  }
+}

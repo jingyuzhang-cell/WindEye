@@ -37,7 +37,7 @@ export const systemApi = {
   auditLogs: (params: Record<string, any>) =>
     request('/api/v1/admin/audit-logs', { params }),
   apiLogs: (params: Record<string, any>) =>
-    request('/api/v1/admin/api-logs', { params }),
+    request('/api/v1/admin/api-logs', { params: { ...params, success: params.success } }),
   openApiStats: () => request('/api/v1/admin/api-logs/open-api-stats'),
   openApiMetrics: () => request('/api/v1/admin/open-api/metrics'),
   openApiRanking: (params?: Record<string, any>) =>

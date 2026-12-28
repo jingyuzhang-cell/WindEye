@@ -45,6 +45,14 @@ def _display_name(node: dict[str, Any]) -> str:
         or props.get("SHORT_NAME")
         or props.get("abbr")
         or props.get("ALIAS")
+        # Event / Feature / Regulation layer name fields
+        or props.get("EVENT_NM") or props.get("EVENT_NAME")
+        or props.get("event_title") or props.get("event_name")
+        or props.get("feature_name") or props.get("RiskFactor")
+        or props.get("LAW_NM") or props.get("LAW_NAME")
+        or props.get("law_name") or props.get("doc_title")
+        or props.get("regulation_title") or props.get("REGULATION_NM")
+        or props.get("ACTION_NM") or props.get("PUNISHMENT_NM")
         or node.get("label")
         or node.get("id")
         or ""
@@ -52,7 +60,12 @@ def _display_name(node: dict[str, Any]) -> str:
 
 
 def _display_type(node: dict[str, Any]) -> str:
-    return str(node.get("type") or node.get("entityType") or node.get("entity_type") or node.get("label") or "").upper()
+    node_type = node.get("type") or node.get("entityType") or node.get("entity_type") or node.get("label") or ""
+    if not node_type:
+        labels = node.get("labels") or []
+        if isinstance(labels, list) and labels:
+            node_type = labels[-1]
+    return str(node_type or "").upper()
 
 
 def _looks_like_graph_id(text: str) -> bool:
@@ -93,6 +106,14 @@ def _friendly_type_name(node: dict[str, Any]) -> str:
         return "未命名法规节点"
     if kind in {"EVENT", "SUB_EVENT", "ACTION", "RISKFEATURE", "RISKFACTOR"}:
         return "未命名风险事件"
+    # Skip generic/unhelpful labels; use more specific ones from the labels list
+    _GENERIC_LABELS = {"NODE", "ENTITY", "SUBJECT", "EVENT", "FEATURE", "REGULATION"}
+    if kind in _GENERIC_LABELS:
+        # Try the second-to-last label or any other specific label
+        for label in reversed(labels):
+            if label not in _GENERIC_LABELS:
+                kind = label
+                break
     if "COMPANY" in labels:
         return "未命名公司主体"
     if "SECURITY" in labels:
@@ -153,6 +174,21 @@ def _render_path_description(path: dict[str, Any], node_meta_map: dict[str, dict
     return raw_description or str(path.get("pathId") or path.get("path_id") or "未命名风险路径")
 
 
+PERSON_TYPES = {"PERSON", "LEGAL_REP", "DIRECTOR", "SUPERVISOR", "EXECUTIVE"}
+
+def _is_person_node(node: dict[str, Any]) -> bool:
+    node_type = _display_type(node)
+    if node_type in PERSON_TYPES:
+        return True
+    labels = [str(lbl).upper() for lbl in (node.get("labels") or []) if lbl]
+    if any(lbl in PERSON_TYPES for lbl in labels):
+        return True
+    props = node.get("properties") if isinstance(node.get("properties"), dict) else {}
+    if props.get("PERSON_NM") or props.get("PERSONNm") or props.get("PERSON_NAME"):
+        return True
+    return False
+
+
 def _top_nodes(nodes: list[dict[str, Any]], limit: int = 8) -> list[dict[str, Any]]:
     scored: list[tuple[float, dict[str, Any]]] = []
     for node in nodes:
@@ -197,14 +233,17 @@ class OnlinePerspectiveBuilder:
 
     def _build_responsibility(self, context: OnlineReportContext, nodes: list[dict[str, Any]]) -> dict[str, Any]:
         type_counter = Counter(_display_type(node) for node in nodes)
-        members = _top_nodes(nodes, limit=10)
-        key_persons = [node for node in members if node["type"] == "PERSON"][:6]
-        key_subjects = [node for node in members if node["type"] != "PERSON"][:8]
+        # 人员和公司分别独立排序选取，避免公司节点 score 过高挤掉人员
+        person_nodes = [node for node in nodes if _is_person_node(node)]
+        subject_nodes = [node for node in nodes if not _is_person_node(node)]
+        key_persons = _top_nodes(person_nodes, limit=6)
+        key_subjects = _top_nodes(subject_nodes, limit=8)
 
+        person_count = len(person_nodes)
+        company_count = len(subject_nodes)
         summary = (
             f"围绕主体“{context.subject_name}”识别出 {len(nodes)} 个责任方相关节点，"
-            f"其中公司/机构 {sum(count for t, count in type_counter.items() if t != 'PERSON')} 个，"
-            f"人员 {type_counter.get('PERSON', 0)} 个。"
+            f"其中公司/机构 {company_count} 个，人员 {person_count} 个。"
         )
         return {
             "summary": summary,

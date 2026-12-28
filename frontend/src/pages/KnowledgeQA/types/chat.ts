@@ -1,10 +1,13 @@
-import { ChatMessage, Subgraph, RiskReport, RiskStage, CommunityInfo } from './api';
+import { ChatMessage, Subgraph, RiskReport, RiskStage, CommunityResult, RiskTransmissionResult, CommunityDiscoveryStandaloneResponse } from './api';
 
 export interface WorkspaceState {
   graphData: Subgraph | null;
   riskReport: RiskReport | null;
   riskStages: RiskStage[];
-  riskCommunity: CommunityInfo | null;
+  riskCommunity: CommunityResult | null;
+  riskTransmission?: RiskTransmissionResult | null;
+  communityDiscoveryData?: CommunityDiscoveryStandaloneResponse | null;
+  activeRightPanel?: string;
 }
 
 export interface ChatSession {

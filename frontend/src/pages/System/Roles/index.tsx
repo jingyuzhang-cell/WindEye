@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { ActionType } from '@ant-design/pro-components';
 import { systemApi } from '@/services/system';
 
-const builtinRoleCodes = new Set(['admin', 'analyst', 'auditor', 'readonly']);
+const builtinRoleCodes = new Set(['admin', 'user']);
 
 type SystemRolesProps = {
   embedded?: boolean;

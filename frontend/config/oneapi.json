@@ -1,7 +1,7 @@
 {
   "openapi": "3.0.1",
   "info": {
-    "title": "WindEye",
+    "title": "资本市场风险协同监管与可信安全评测工具",
     "version": "1.0.0"
   },
   "servers": [

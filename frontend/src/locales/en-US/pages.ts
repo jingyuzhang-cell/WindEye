@@ -1,6 +1,6 @@
 export default {
   'pages.layouts.userLayout.title':
-    'WindEye — Capital Markets Risk Transmission Monitoring Platform',
+    '资本市场风险协同监管与可信安全评测工具',
   'pages.login.accountLogin.tab': 'Account Login',
   'pages.login.accountLogin.errorMessage':
     'Incorrect username/password(admin/ant.design)',

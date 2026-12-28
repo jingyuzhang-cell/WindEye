@@ -6,7 +6,7 @@ import type { ChatSession, WorkspaceState } from '../types/chat'
 const MAX_PERSISTED_SESSIONS = 10
 const MAX_PERSISTED_MESSAGES_PER_SESSION = 30
 const MAX_MESSAGE_TEXT_LENGTH = 2000
-const MAX_RAW_SIZE = 2 * 1024 * 1024 // 2 MB — drop anything larger
+const MAX_RAW_SIZE = 10 * 1024 * 1024 // 10 MB — accommodate large workspace state
 const STORAGE_KEY = 'bidakg-chat-history'
 const SESSION_INDEX_KEY = 'bidakg-chat-session-index'
 
@@ -51,6 +51,7 @@ type PersistedSession = {
   title: string
   updatedAt: number
   messages: PersistedMessage[]
+  workspaceState?: Partial<WorkspaceState>
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -83,7 +84,32 @@ function buildPersistableSessions(sessions: ChatSession[]): PersistedSession[] {
     messages: (s.messages || [])
       .slice(-MAX_PERSISTED_MESSAGES_PER_SESSION)
       .map(stripLargeMessageFields),
+    workspaceState: s.workspaceState ? stripLargeWorkspaceState(s.workspaceState) : undefined,
   }))
+}
+
+/** Strip oversized fields from workspaceState for localStorage */
+function stripLargeWorkspaceState(ws: WorkspaceState): Partial<WorkspaceState> {
+  try {
+    // Keep only essential fields; drop raw graph data if too large
+    const slim: any = {
+      activeRightPanel: ws.activeRightPanel,
+    };
+    if (ws.riskReport) slim.riskReport = ws.riskReport;
+    if (ws.riskTransmission) slim.riskTransmission = ws.riskTransmission;
+    if (ws.communityDiscoveryData) slim.communityDiscoveryData = ws.communityDiscoveryData;
+    // Graph data: trim to 200 nodes max for localStorage
+    if (ws.graphData) {
+      slim.graphData = {
+        nodes: (ws.graphData.nodes || []).slice(0, 200),
+        edges: (ws.graphData.edges || []).slice(0, 300),
+        paths: (ws.graphData.paths || []).slice(0, 50),
+      };
+    }
+    return slim;
+  } catch {
+    return { activeRightPanel: ws.activeRightPanel };
+  }
 }
 
 /** Safe localStorage.setItem — never throws */
@@ -144,7 +170,9 @@ function restoreSessions(persisted: PersistedSession[]): ChatSession[] {
       content: pm.content,
       timestamp: pm.timestamp,
     })),
-    workspaceState: createEmptyState(),
+    workspaceState: ps.workspaceState
+      ? { ...createEmptyState(), ...ps.workspaceState }
+      : createEmptyState(),
   }))
 }
 
@@ -171,6 +199,9 @@ const createEmptyState = (): WorkspaceState => ({
   riskReport: null,
   riskStages: [],
   riskCommunity: null,
+  riskTransmission: null,
+  communityDiscoveryData: null,
+  activeRightPanel: 'graph',
 })
 
 export const useChatStore = create<ChatStore>()((set, get) => {

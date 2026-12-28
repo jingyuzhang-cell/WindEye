@@ -47,7 +47,7 @@ from services.user_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
-BUILTIN_ROLE_CODES = {"admin", "analyst", "auditor", "readonly"}
+BUILTIN_ROLE_CODES = {"admin", "user"}
 DEFAULT_SYSTEM_CONFIGS = [
     {
         "configKey": "jwt.access_token_expire_minutes",
@@ -146,6 +146,11 @@ def _get_user_id(request: Request) -> int | None:
     return getattr(request.state, "user_id", None)
 
 
+def _get_username(request: Request) -> str | None:
+    """Extract authenticated username from request state."""
+    return getattr(request.state, "username", None)
+
+
 async def _log_admin_action(
     session: AsyncSession,
     request: Request,
@@ -160,11 +165,12 @@ async def _log_admin_action(
 ):
     """Helper to write admin audit logs."""
     operator_id = _get_user_id(request)
+    operator_username = _get_username(request)
     await write_operation_log(
         session,
         operation_type=operation_type,
         user_id=operator_id,
-        username=None,  # will be filled from user_id
+        username=operator_username,
         operation_name=operation_name,
         resource_type=resource_type,
         resource_id=resource_id,
@@ -977,13 +983,16 @@ async def admin_dashboard_handler():
         permission_total = await session.scalar(
             select(func.count()).select_from(SysPermission)
         )
+        open_api_filter = _open_api_path_filter()
         api_today = await session.scalar(
-            select(func.count()).select_from(SysApiLog)
+            select(func.count()).select_from(SysApiLog).where(open_api_filter)
         )
         api_errors = await session.scalar(
-            select(func.count()).select_from(SysApiLog).where(SysApiLog.success == 0)
+            select(func.count()).select_from(SysApiLog).where(open_api_filter, SysApiLog.success == 0)
         )
-        avg_latency = await session.scalar(select(func.avg(SysApiLog.latency_ms)))
+        avg_latency = await session.scalar(
+            select(func.avg(SysApiLog.latency_ms)).where(open_api_filter)
+        )
         return {
             "success": True,
             "data": {
@@ -1526,10 +1535,11 @@ async def list_api_logs_handler(
     method: str | None = None,
     path: str | None = None,
     statusCode: int | None = None,
+    success: bool | None = None,
     minLatencyMs: int | None = Query(None, ge=0),
 ):
     if _use_dev_store():
-        return _dev_store().list_api_logs(page, pageSize)
+        return _dev_store().list_api_logs(page, pageSize, statusCode=statusCode, success=success)
     db = get_db()
     async with db._session_factory() as session:
         query = select(SysApiLog)
@@ -1539,6 +1549,8 @@ async def list_api_logs_handler(
             query = query.where(SysApiLog.path.contains(path))
         if statusCode is not None:
             query = query.where(SysApiLog.status_code == statusCode)
+        if success is not None:
+            query = query.where(SysApiLog.success == (1 if success else 0))
         if minLatencyMs is not None:
             query = query.where(SysApiLog.latency_ms >= minLatencyMs)
         total = await session.scalar(

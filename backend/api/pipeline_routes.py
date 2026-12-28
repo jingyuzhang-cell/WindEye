@@ -45,6 +45,7 @@ _run_lock = threading.Lock()
 
 # Crawl task storage
 _crawl_tasks: list[dict[str, Any]] = []
+_active_crawl_tasks: dict[str, dict[str, Any]] = {}  # task_id → {task, cancel_event, driver}
 
 KG_OUTPUT_DIR = Path(__file__).resolve().parents[1] / "kg_outputs"
 KG_OUTPUT_STAGES = {
@@ -52,6 +53,70 @@ KG_OUTPUT_STAGES = {
     "feature_extraction": "risk_features",
     "regulation_linking": "regulations",
 }
+
+
+def _mysql_reachable(host: str = "127.0.0.1", port: int = 3306, timeout: float = 1.0) -> bool:
+    """Quick socket probe to determine whether MySQL is listening."""
+    import socket as _socket
+    try:
+        s = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        result = s.connect_ex((host, port))
+        s.close()
+        return result == 0
+    except Exception:
+        return False
+
+
+async def _write_pipeline_operation_log(
+    request: Request,
+    *,
+    operation_type: str,
+    operation_name: str,
+    resource_type: str,
+    resource_id: str | None = None,
+    after_data: dict[str, Any] | None = None,
+    result: str = "SUCCESS",
+    error_message: str | None = None,
+) -> None:
+    """Persist a pipeline business event without affecting the main request.
+
+    If MySQL is unreachable the audit log is silently skipped rather than
+    producing a noisy connection-refused traceback.
+    """
+    try:
+        from config.settings import settings
+
+        if not settings.AUDIT_OPERATION_LOG_ENABLED or not settings.MYSQL_ENABLED:
+            return
+
+        if not _mysql_reachable(settings.MYSQL_HOST, settings.MYSQL_PORT):
+            return
+
+        from db import get_db
+        from services.audit_service import write_operation_log
+
+        db = get_db()
+        async with db._session_factory() as session:
+            await write_operation_log(
+                session,
+                operation_type=operation_type,
+                operation_name=operation_name,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                user_id=getattr(request.state, "user_id", None),
+                username=getattr(request.state, "username", None),
+                request_method=request.method,
+                request_path=request.url.path,
+                ip_address=request.client.host if request.client else None,
+                user_agent=request.headers.get("user-agent", ""),
+                after_data=after_data,
+                result=result,
+                error_message=error_message,
+                trace_id=getattr(request.state, "trace_id", None),
+            )
+    except Exception:
+        logger.exception("Failed to persist pipeline operation log: %s", operation_type)
 
 
 def _safe_name(name: str) -> str:
@@ -469,47 +534,243 @@ async def list_runs(
     return {"runs": runs, "total": len(_pipeline_runs)}
 
 
+def _relation_view(item: dict[str, Any], id_to_name: dict[str, str] | None = None) -> dict[str, Any]:
+    """Convert a Dify relationship item into a frontend-friendly {source,target,relation} view.
+
+    关系端点（start/end）通常只带原始节点 ID（无 properties/name），需借助同阶段节点表
+    把 ID 解析为实体名称；否则下游（事件子图物化、前端展示）按名称匹配会全部丢失关系。
+    """
+    start = item.get("start") or {}
+    end = item.get("end") or {}
+    name_map = id_to_name or {}
+
+    def _node_name(node_info: Any) -> str:
+        if not isinstance(node_info, dict):
+            return ""
+        props = node_info.get("properties") or {}
+        for key in ("name", "title", "COMPANY_NM", "PERSON_NM", "text", "factor_nm", "feature_nm"):
+            value = props.get(key)
+            if value:
+                return str(value)
+        node_id = str(node_info.get("id") or "").strip()
+        if node_id and node_id in name_map:
+            return name_map[node_id]
+        return node_id
+
+    return {
+        "source": _node_name(start),
+        "target": _node_name(end),
+        "relation": item.get("label") or item.get("relation") or "RELATED_TO",
+        "sourceId": start.get("id", "") if isinstance(start, dict) else "",
+        "targetId": end.get("id", "") if isinstance(end, dict) else "",
+    }
+
+
 @router.get("/entities/{source}")
-async def get_pipeline_entities(source: str):
+async def get_pipeline_entities(
+    request: Request,
+    source: str,
+    force: bool = Query(default=False),
+):
     """Get extracted entities from the latest completed pipeline run for a source.
 
     Returns entities grouped by stage: parse records, extract entities, import summary.
+    结果缓存（Redis → 内存降级，带 workspace 与 data_version 隔离），force=true 绕过缓存。
+    """
+    from services.governance_cache_service import (
+        gov_get,
+        gov_get_or_compute,
+        gov_key,
+        get_data_version,
+        TTL,
+    )
+
+    workspace = getattr(request.state, "workspace", None) or "default"
+    data_version = get_data_version(source)
+    cache_key = gov_key("identify", workspace, source, data_version)
+
+    # fromCache 标志：命中缓存时在响应里标记（供前端 cached 状态与 SSE cache_hit）
+    if not force:
+        cached = gov_get(cache_key)
+        if isinstance(cached, dict) and cached.get("success"):
+            return {**cached, "fromCache": True}
+
+    def _compute_identify() -> dict[str, Any]:
+        matching = [r for r in _pipeline_runs if r.get("source") == source]
+        if not matching:
+            raise HTTPException(status_code=404, detail=f"No runs found for source '{source}'")
+
+        latest = matching[0]
+        if latest.get("error"):
+            raise HTTPException(status_code=500, detail=f"Pipeline run failed: {latest['error']}")
+
+        stages = latest.get("stages", [])
+        result: dict[str, Any] = {
+            "source": source,
+            "completed_at": latest.get("completed_at"),
+            "stages": {},
+        }
+
+        for stage_run in stages:
+            stage_name = stage_run.get("stage", "")
+            stats = stage_run.get("stats", {})
+            stage_data: dict[str, Any] = {
+                "status": stage_run.get("status"),
+                "records_processed": stage_run.get("records_processed", 0),
+                "stats": stats,
+            }
+
+            # Include entity data if present (split node vs relationship items)
+            raw_entities = stats.get("_entities", [])
+            entities: list[dict[str, Any]] = []
+            id_to_name: dict[str, str] = {}
+            relations_raw: list[dict[str, Any]] = []
+            for item in raw_entities:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "relationship":
+                    relations_raw.append(item)
+                    continue
+                entities.append(item)
+                node_id = str(item.get("id") or "").strip()
+                props = item.get("properties") or {}
+                node_name = ""
+                for key in ("COMPANY_NM", "PERSON_NM", "title", "name", "text", "SECURITY_NM"):
+                    if props.get(key):
+                        node_name = str(props[key]).strip()
+                        break
+                if not node_name:
+                    node_name = str(item.get("name") or item.get("mention") or "").strip()
+                if node_id and node_name:
+                    id_to_name.setdefault(node_id, node_name)
+            relations = [_relation_view(item, id_to_name) for item in relations_raw]
+            if entities:
+                stage_data["entities"] = entities
+            if relations:
+                stage_data["relations"] = relations
+            records = stats.get("_records", [])
+            if records:
+                stage_data["records"] = records
+
+            result["stages"][stage_name] = stage_data
+
+        return {"success": True, "data": result, "dataVersion": data_version, "fromCache": False}
+
+    return gov_get_or_compute(cache_key, _compute_identify, ttl=TTL["identify"], force=force)
+
+
+@router.post("/import-knowledge")
+async def import_extracted_knowledge(
+    source: str = Query(default="uploaded_docs", description="数据源 key（识别上传为 uploaded_docs）"),
+) -> dict[str, Any]:
+    """将最近一次识别管线抽取的主体/事件/时间等节点与关系物化进图谱（对齐式导入，幂等）。
+
+    - 已对齐（link/resolve 阶段给出 kgNodeId）的实体 → 复用已有节点，不新建；
+    - 未对齐的实体/事件 → 按类型 MERGE 新节点；
+    - 全部关系按端点物化（端点 ID 优先、名称兜底）。
+    完成后推进 kg/source 数据版本，使子图与识别缓存自动失效。
     """
     matching = [r for r in _pipeline_runs if r.get("source") == source]
     if not matching:
         raise HTTPException(status_code=404, detail=f"No runs found for source '{source}'")
-
     latest = matching[0]
     if latest.get("error"):
         raise HTTPException(status_code=500, detail=f"Pipeline run failed: {latest['error']}")
 
     stages = latest.get("stages", [])
-    result: dict[str, Any] = {
-        "source": source,
-        "completed_at": latest.get("completed_at"),
-        "stages": {},
-    }
-
+    # 取「节点最全」的阶段：resolve 阶段会合并/丢失节点与 id（如 33 节点变 17），
+    # extract/link 阶段保留全部节点与关系端点 id。
+    target_stage: dict[str, Any] | None = None
+    target_node_count = 0
     for stage_run in stages:
-        stage_name = stage_run.get("stage", "")
-        stats = stage_run.get("stats", {})
-        stage_data: dict[str, Any] = {
-            "status": stage_run.get("status"),
-            "records_processed": stage_run.get("records_processed", 0),
-            "stats": stats,
-        }
+        stage_stats = stage_run.get("stats") or {}
+        items = [it for it in (stage_stats.get("_entities") or []) if isinstance(it, dict)]
+        node_count = sum(1 for it in items if it.get("type") != "relationship")
+        if node_count > 0 and node_count >= target_node_count:
+            target_stage = stage_run
+            target_node_count = node_count
+    if target_stage is None:
+        raise HTTPException(status_code=400, detail="管线结果中没有可导入的实体（请先完成风险事件识别）")
 
-        # Include entity data if present
-        entities = stats.get("_entities", [])
-        if entities:
-            stage_data["entities"] = entities
-        records = stats.get("_records", [])
-        if records:
-            stage_data["records"] = records
+    stats = target_stage.get("stats") or {}
+    raw_items = [it for it in (stats.get("_entities") or []) if isinstance(it, dict)]
+    node_items = [it for it in raw_items if it.get("type") != "relationship"]
+    rel_items = [it for it in raw_items if it.get("type") == "relationship"]
 
-        result["stages"][stage_name] = stage_data
+    def _node_name(item: dict[str, Any]) -> str:
+        props = item.get("properties") or {}
+        for key in (
+            "name", "title", "COMPANY_NM", "PERSON_NM", "text",
+            "factor_nm", "feature_nm", "SECURITY_NM",
+        ):
+            value = props.get(key)
+            if value:
+                return str(value).strip()
+        return str(item.get("name") or item.get("mention") or "").strip()
 
-    return {"success": True, "data": result}
+    id_to_name: dict[str, str] = {}
+    for item in node_items:
+        node_id = str(item.get("id") or "").strip()
+        name = _node_name(item)
+        if node_id and name:
+            id_to_name.setdefault(node_id, name)
+
+    from api.graph_routes import EventRef, RelationRef, materialize_extracted_refs
+    from core.database import Neo4jClient
+
+    refs: list[EventRef] = []
+    for item in node_items:
+        dify_id = str(item.get("id") or "").strip()
+        name = _node_name(item) or id_to_name.get(dify_id, "")
+        kg_node = str(item.get("kgNodeId") or item.get("kg_node_id") or "").strip()
+        entity_type = str(item.get("entityType") or item.get("entity_type") or "").strip()
+        if not entity_type:
+            labels = item.get("labels") or []
+            entity_type = str(labels[0]).strip() if isinstance(labels, list) and labels else ""
+        ref_id = dify_id or kg_node
+        if not name and not ref_id:
+            continue
+        refs.append(EventRef(name=name, id=ref_id or None, type=entity_type or None))
+
+    relations: list[RelationRef] = []
+    for item in rel_items:
+        view = _relation_view(item, id_to_name)
+        if not view.get("source") and not view.get("sourceId"):
+            continue
+        relations.append(RelationRef(
+            source=view.get("source") or "",
+            target=view.get("target") or "",
+            relation=view.get("relation") or "RELATED_TO",
+            sourceId=view.get("sourceId") or None,
+            targetId=view.get("targetId") or None,
+        ))
+
+    db = Neo4jClient.from_env()
+    result = materialize_extracted_refs(db, refs, relations, origin="knowledge_import", strict=True)
+
+    try:
+        from services.governance_cache_service import bump_data_version
+
+        bump_data_version("kg")
+        bump_data_version(source)
+    except Exception:  # noqa: BLE001
+        pass
+
+    logger.info(
+        "import-knowledge source=%s resolved=%s created=%s relations=%s",
+        source, result["resolvedCount"], result["createdCount"], result["relationCount"],
+    )
+    return {
+        "success": True,
+        "source": source,
+        "data": {
+            "resolvedCount": result["resolvedCount"],
+            "createdCount": result["createdCount"],
+            "nodeTotal": result["resolvedCount"] + result["createdCount"],
+            "relationCount": result["relationCount"],
+            "warnings": result["warnings"],
+        },
+    }
 
 
 @router.post("/run")
@@ -554,7 +815,17 @@ async def trigger_pipeline_run(
     # Register stage handlers — use Dify variants for extraction_method="dify"
     runner.register_handler("parse", runner.make_parse_handler())
     if extraction_method == "dify":
-        runner.register_handler("extract", runner.make_dify_extract_handler())
+        extract_stage = source_config.get("extract_stage") or "regulation_linking"
+
+        def _event_fallback(text: str, filename: str) -> list[dict[str, Any]]:
+            if extract_stage == "event_extraction":
+                return _build_event_fallback_results(text, filename)
+            return []
+
+        runner.register_handler(
+            "extract",
+            runner.make_dify_extract_handler(stage=extract_stage, on_empty=_event_fallback),
+        )
         runner.register_handler("import", runner.make_dify_import_handler())
     else:
         runner.register_handler("extract", runner.make_extract_handler())
@@ -569,11 +840,17 @@ async def trigger_pipeline_run(
         entities = run.stats.pop("_entities", [])
         try:
             from kg_construction.extraction.kg_linker import link_entities
-            mentions = [e.get("mention", e.get("name", "")) for e in entities]
+            nodes = [e for e in entities if not (isinstance(e, dict) and e.get("type") == "relationship")]
+            rels = [e for e in entities if isinstance(e, dict) and e.get("type") == "relationship"]
+            mentions = [e.get("mention", e.get("name", "")) for e in nodes]
             linked = link_entities(mentions)
+            for idx, node in enumerate(nodes):
+                if idx < len(linked):
+                    node["kgNodeId"] = linked[idx].get("kgNodeId", "")
+                    node["matchedBy"] = linked[idx].get("matchedBy", "")
             run.records_processed = len(linked)
             run.stats["linked_count"] = sum(1 for l in linked if l.get("kgNodeId"))
-            run.stats["_entities"] = linked
+            run.stats["_entities"] = nodes + rels
         except Exception:
             run.stats["_entities"] = entities
         return run
@@ -583,15 +860,24 @@ async def trigger_pipeline_run(
         try:
             from kg_construction.fusion.entity_resolver import EntityResolver
             resolver = EntityResolver()
-            resolved = resolver.resolve(entities)
+            nodes = [e for e in entities if not (isinstance(e, dict) and e.get("type") == "relationship")]
+            rels = [e for e in entities if isinstance(e, dict) and e.get("type") == "relationship"]
+            resolved = resolver.resolve(nodes)
             run.records_processed = len(resolved)
-            run.stats["_entities"] = resolved
+            run.stats["_entities"] = resolved + rels
         except Exception:
             run.stats["_entities"] = entities
         return run
 
     runner.register_handler("link", link_handler)
     runner.register_handler("resolve", resolve_handler)
+
+    # 管线重跑（重新解析）→ 数据版本 +1：旧版本缓存不再被访问
+    try:
+        from services.governance_cache_service import bump_data_version
+        bump_data_version(source)
+    except Exception:  # noqa: BLE001
+        pass
 
     # Mark as running
     with _run_lock:
@@ -607,7 +893,12 @@ async def trigger_pipeline_run(
     async def _run_pipeline():
         global _current_run
         try:
-            runs = runner.run(source, start_stage=start_stage, end_stage=effective_end_stage)
+            # 管线执行是同步阻塞实现（Dify 同步 HTTP、文件解析、Neo4j 查询等），
+            # 必须放入线程池执行；否则会阻塞事件循环，导致识别运行期间其它接口全部无响应
+            # （表现为：前端切换页面查数据卡死/超时）。
+            runs = await asyncio.to_thread(
+                runner.run, source, start_stage=start_stage, end_stage=effective_end_stage
+            )
             cleaned_count = _cleanup_source_after_confirmed_import(source, runs, confirmed_import)
             if cleaned_count:
                 import_run = next((r for r in runs if getattr(r, "stage", "") == "import"), None)
@@ -615,6 +906,12 @@ async def trigger_pipeline_run(
                     import_run.stats["files_cleaned_after_import"] = cleaned_count
             serialized = [_serialize_run(r.__dict__, include_data=True) for r in runs]
             _pipeline_runs.insert(0, {"source": source, "stages": serialized, "completed_at": datetime.now(timezone.utc).isoformat()})
+            # 管线完成后 KG 数据版本 +1：子图/群体/传导缓存自动失效
+            try:
+                from services.governance_cache_service import bump_data_version
+                bump_data_version("kg")
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:
             logger.exception(f"Pipeline run failed for {source}")
             _pipeline_runs.insert(0, {"source": source, "error": str(e), "completed_at": datetime.now(timezone.utc).isoformat()})
@@ -655,18 +952,19 @@ async def process_single_file(
     filePath: str = Query(..., description="Absolute path of the file to process"),
     source: str = Query(..., description="Data source key (e.g. risk_event_bse)"),
     dry_run: bool = Query(default=False, description="If true, stop after generating Cypher"),
+    reset_batch: bool = Query(default=False, description="Start a new manual Stage 1 file batch"),
 ):
-    """Process a single file through the ETL pipeline and delete it on success.
+    """Parse one selected file and register it as input for Stage 2.
 
-    Flow: parse → extract (event + feature + regulation via Dify) → import to Neo4j.
-    On successful import, the source file is deleted.
+    Extraction and Neo4j import belong to later explicit stages. The source
+    file is retained so extraction can be retried safely.
     """
     import os as _os
 
     if not _os.path.isfile(filePath):
         raise HTTPException(status_code=404, detail=f"File not found: {filePath}")
 
-    from kg_construction.etl.pipeline_config import DATA_SOURCE_CONFIGS, get_pipeline_config
+    from kg_construction.etl.pipeline_config import DATA_SOURCE_CONFIGS
 
     if source not in DATA_SOURCE_CONFIGS:
         raise HTTPException(status_code=404, detail=f"Unknown source: {source}")
@@ -677,22 +975,16 @@ async def process_single_file(
         if not is_valid_pdf_file(filePath):
             raise HTTPException(status_code=422, detail="Invalid PDF payload")
 
-    config = get_pipeline_config()
     result = {
         "filePath": filePath,
         "source": source,
         "status": "processed",
         "stages": {},
+        "file_deleted": False,
     }
 
     try:
-        from data_collection.file_import.pdf_parser import parse_pdf_hybrid
-        from data_collection.dify.dify_client import DifyClient
-        from data_collection.dify.dify_pdf_bridge import dify_results_to_jsonl, _deduplicate_results
-        from kg_construction.etl.cypher_generator import generate_cypher_from_dify_jsonl
-
-        # Stage 1: Parse
-        text = parse_pdf_hybrid(filePath) or ""
+        text = await asyncio.to_thread(_extract_text_from_upload, filePath)
         if not text:
             result["status"] = "failed"
             result["error"] = "Parse returned empty text"
@@ -700,56 +992,44 @@ async def process_single_file(
 
         result["stages"]["parse"] = {"status": "completed", "char_count": len(text)}
 
-        # Stage 2: Extract (event + feature + regulation via Dify)
-        dify = DifyClient()
-        all_results = []
-        for stage in ["event_extraction", "feature_extraction", "regulation_linking"]:
-            stage_results = dify.run_workflow_for_stage(text[:15000], stage, _os.path.basename(filePath))
-            all_results.extend(stage_results)
-            result["stages"][stage] = {
-                "status": "completed",
-                "item_count": len(stage_results),
-            }
+        file_name = _os.path.basename(filePath)
+        record = {
+            "file": file_name,
+            "file_name": file_name,
+            "path": filePath,
+            "text": text,
+        }
+        with _run_lock:
+            manual_run = next(
+                (
+                    run for run in _pipeline_runs
+                    if run.get("source") == source and run.get("manual_batch") is True
+                ),
+                None,
+            )
+            if reset_batch or manual_run is None:
+                manual_run = {
+                    "source": source,
+                    "manual_batch": True,
+                    "stages": [{
+                        "stage": "parse",
+                        "status": "completed",
+                        "records_processed": 0,
+                        "stats": {"parsed_files": 0, "processed_files": [], "_records": []},
+                    }],
+                    "completed_at": datetime.now(timezone.utc).isoformat(),
+                }
+                _pipeline_runs.insert(0, manual_run)
 
-        deduped = _deduplicate_results(all_results)
-        jsonl = dify_results_to_jsonl(deduped)
-        result["stages"]["extract"] = {"status": "completed", "total_items": len(deduped)}
+            parse_stage = manual_run["stages"][0]
+            stats = parse_stage["stats"]
+            stats["_records"].append(record)
+            stats["processed_files"].append(filePath)
+            stats["parsed_files"] = len(stats["_records"])
+            parse_stage["records_processed"] = len(stats["_records"])
+            manual_run["completed_at"] = datetime.now(timezone.utc).isoformat()
 
-        if dry_run:
-            statements = generate_cypher_from_dify_jsonl(jsonl, _os.path.basename(filePath), layer="all")
-            result["cypher_preview"] = statements[:10]
-            result["cypher_total"] = len(statements)
-            return {"success": True, "data": result}
-
-        # Stage 3: Import to Neo4j
-        statements = generate_cypher_from_dify_jsonl(jsonl, _os.path.basename(filePath), layer="all")
-        if statements:
-            from core.database import Neo4jClient
-            neo4j = Neo4jClient.from_env()
-            imported = 0
-            import_errors = 0
-            for stmt in statements:
-                if not stmt or not stmt.strip():
-                    continue
-                try:
-                    neo4j.execute_read(stmt, timeout_seconds=10.0)
-                    imported += 1
-                except Exception as e:
-                    import_errors += 1
-                    if import_errors <= 2:
-                        logger.warning("process-file import error: %s", e)
-            result["stages"]["import"] = {"status": "completed", "imported": imported, "errors": import_errors}
-
-        # Stage 4: Delete source file on success
-        if result["stages"].get("import", {}).get("errors", 0) == 0:
-            try:
-                _os.remove(filePath)
-                result["file_deleted"] = True
-            except OSError as e:
-                result["file_deleted"] = False
-                result["delete_error"] = str(e)
-        else:
-            result["file_deleted"] = False
+        result["registered_records"] = parse_stage["records_processed"]
 
         result["status"] = "completed"
         return {"success": True, "data": result}
@@ -758,6 +1038,31 @@ async def process_single_file(
         result["status"] = "failed"
         result["error"] = str(e)
         return {"success": False, "data": result}
+
+
+@router.post("/crawl/cancel/{task_id}")
+async def cancel_crawl_task(task_id: str):
+    """Cancel a running crawl task."""
+    entry = _active_crawl_tasks.get(task_id)
+    if entry is None:
+        return {"success": False, "task_id": task_id, "message": "任务未找到或已完成"}
+
+    cancel_event: asyncio.Event = entry.get("cancel_event")
+    execute_task: asyncio.Task = entry.get("task")
+
+    if cancel_event:
+        cancel_event.set()
+
+    if execute_task and not execute_task.done():
+        execute_task.cancel()
+        try:
+            await asyncio.wait_for(execute_task, timeout=5.0)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+
+    _active_crawl_tasks.pop(task_id, None)
+    logger.warning("[CrawlCancel] Task %s cancelled by user", task_id)
+    return {"success": True, "task_id": task_id, "status": "cancelled"}
 
 
 @router.post("/crawl/run")
@@ -786,18 +1091,25 @@ async def trigger_crawl(payload: CrawlTaskRequest, request: Request):
         orchestrator = CrawlOrchestrator()
         execute_task: asyncio.Task | None = None
         event_queue: asyncio.Queue = asyncio.Queue()
+        cancel_event = asyncio.Event()
+        task_id: str = ""
 
         async def _run_orchestrator():
             """Run orchestrator in a task so we can cancel on disconnect."""
             try:
-                async for event in orchestrator.execute(payload):
+                async for event in orchestrator.execute(payload, cancel_event=cancel_event):
                     await event_queue.put(("event", event))
                 await event_queue.put(("done", None))
+            except asyncio.CancelledError:
+                await event_queue.put(("cancelled", None))
             except Exception as exc:
                 logger.exception("Crawl orchestrator failed")
                 await event_queue.put(("error", str(exc)))
 
         execute_task = asyncio.create_task(_run_orchestrator())
+        # Register for external cancellation (from /crawl/cancel/{task_id})
+        _active_crawl_tasks.setdefault("__last__", {})["task"] = execute_task
+        _active_crawl_tasks.setdefault("__last__", {})["cancel_event"] = cancel_event
         last_event = None
 
         try:
@@ -822,22 +1134,84 @@ async def trigger_crawl(payload: CrawlTaskRequest, request: Request):
 
                 if kind == "done":
                     # Store completed task
+                    completion_data = (
+                        last_event.get("data", {})
+                        if last_event and last_event.get("event") == "complete"
+                        else {}
+                    )
+                    # Clean up active task registration
+                    if task_id:
+                        _active_crawl_tasks.pop(task_id, None)
                     _crawl_tasks.insert(0, {
                         "type": "crawl",
-                        "task_id": last_event.get("data", {}).get("task_id", "") if last_event else "",
+                        "task_id": completion_data.get("task_id", ""),
                         "mode": payload.mode.value,
                         "data_type": payload.data_type.value,
                         "completed_at": datetime.now(timezone.utc).isoformat(),
                     })
+                    source_results = completion_data.get("source_results") or []
+                    await _write_pipeline_operation_log(
+                        request,
+                        operation_type="CRAWL_COMPLETE",
+                        operation_name="爬虫采集完成",
+                        resource_type="crawl_task",
+                        resource_id=completion_data.get("task_id"),
+                        after_data={
+                            "fileCount": int(completion_data.get("total_files_downloaded", 0) or 0),
+                            "recordCount": int(completion_data.get("total_records", 0) or 0),
+                            "sourceCount": int(completion_data.get("total_sources", 0) or 0),
+                            "mode": completion_data.get("mode") or payload.mode.value,
+                            "dataType": payload.data_type.value,
+                            "qualityScore": completion_data.get("quality_score"),
+                            "sources": [
+                                {
+                                    "source": item.get("source"),
+                                    "fileCount": int(item.get("files_downloaded", 0) or 0),
+                                    "recordCount": int(item.get("records", 0) or 0),
+                                    "error": item.get("error"),
+                                }
+                                for item in source_results
+                            ],
+                        },
+                    )
                     return
                 elif kind == "error":
+                    if task_id:
+                        _active_crawl_tasks.pop(task_id, None)
+                    await _write_pipeline_operation_log(
+                        request,
+                        operation_type="CRAWL_FAILED",
+                        operation_name="爬虫采集失败",
+                        resource_type="crawl_task",
+                        after_data={
+                            "fileCount": 0,
+                            "mode": payload.mode.value,
+                            "dataType": payload.data_type.value,
+                        },
+                        result="FAILURE",
+                        error_message=str(data),
+                    )
                     yield f"event: error\ndata: {json.dumps({'error': data}, ensure_ascii=False)}\n\n"
                     return
                 elif kind == "event":
                     last_event = data
                     event_name = data.get("event", "message")
+                    # Extract task_id from start event for cancel tracking
+                    if event_name == "start" and not task_id:
+                        task_id = data.get("data", {}).get("task_id", "")
+                        if task_id:
+                            _active_crawl_tasks.pop("__last__", None)
+                            _active_crawl_tasks[task_id] = {
+                                "task": execute_task,
+                                "cancel_event": cancel_event,
+                            }
                     event_data = json.dumps(data.get("data", {}), ensure_ascii=False)
                     yield f"event: {event_name}\ndata: {event_data}\n\n"
+                elif kind == "cancelled":
+                    if task_id:
+                        _active_crawl_tasks.pop(task_id, None)
+                    yield f"event: cancelled\ndata: {json.dumps({'message': '任务已取消'}, ensure_ascii=False)}\n\n"
+                    return
         finally:
             if execute_task and not execute_task.done():
                 execute_task.cancel()
@@ -995,8 +1369,7 @@ async def list_all_files():
     }
 
 
-@router.post("/uploads")
-async def upload_source_files(
+async def _upload_source_files_impl(
     files: list[UploadFile] = File(...),
     source: str = Query(default="uploaded_docs", description="Target source key for uploaded files"),
     clear_existing: bool = Query(default=True, description="Clear old uploaded files before saving new ones"),
@@ -1028,34 +1401,46 @@ async def upload_source_files(
                 except OSError:
                     logger.warning("Failed to remove old upload: %s", existing)
 
-    saved_files: list[dict[str, Any]] = []
-    records: list[dict[str, Any]] = []
-    for file in files:
-        filename = file.filename or "upload.txt"
-        suffix = Path(filename).suffix.lower()
-        if suffix not in allowed_suffixes:
-            raise HTTPException(status_code=400, detail=f"Unsupported file type: {filename}")
+    # 并发处理多文件（Semaphore 限流，避免 PDF 解析同时打满 CPU/内存）
+    semaphore = asyncio.Semaphore(3)
 
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
-        saved_path = source_dir / f"{stamp}_{_safe_name(filename)}{suffix}"
-        content = await file.read()
-        saved_path.write_bytes(content)
-        parsed_text = _extract_text_from_upload(str(saved_path))
-        saved_files.append({
-            "name": filename,
-            "savedName": saved_path.name,
-            "savedPath": str(saved_path),
-            "size": len(content),
-            "chars": len(parsed_text or ""),
-            "status": "done" if parsed_text else "error",
-        })
-        if parsed_text:
-            records.append({
-                "file": saved_path.name,
-                "file_name": filename,
-                "path": str(saved_path),
-                "text": parsed_text,
-            })
+    async def _process_one(file: UploadFile) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        async with semaphore:
+            filename = file.filename or "upload.txt"
+            suffix = Path(filename).suffix.lower()
+            if suffix not in allowed_suffixes:
+                raise HTTPException(status_code=400, detail=f"Unsupported file type: {filename}")
+
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+            saved_path = source_dir / f"{stamp}_{_safe_name(filename)}{suffix}"
+            content = await file.read()
+            saved_path.write_bytes(content)
+            # 文件级 SHA256：document_extract 抽取缓存的幂等键
+            sha256 = hashlib.sha256(content).hexdigest()
+            parsed_text = await asyncio.to_thread(_extract_text_from_upload, str(saved_path))
+            saved_file = {
+                "name": filename,
+                "savedName": saved_path.name,
+                "savedPath": str(saved_path),
+                "size": len(content),
+                "chars": len(parsed_text or ""),
+                "sha256": sha256,
+                "status": "done" if parsed_text else "error",
+            }
+            record = None
+            if parsed_text:
+                record = {
+                    "file": saved_path.name,
+                    "file_name": filename,
+                    "path": str(saved_path),
+                    "text": parsed_text,
+                    "sha256": sha256,
+                }
+            return saved_file, record
+
+    processed = await asyncio.gather(*(_process_one(file) for file in files))
+    saved_files = [item[0] for item in processed]
+    records = [item[1] for item in processed if item[1] is not None]
 
     if not records:
         raise HTTPException(status_code=400, detail="Uploaded files were saved, but no extractable text was found.")
@@ -1086,6 +1471,60 @@ async def upload_source_files(
         "records": len(records),
         "totalChars": sum(len(record.get("text") or "") for record in records),
     }
+
+
+@router.post("/uploads")
+async def upload_source_files(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    source: str = Query(default="uploaded_docs", description="Target source key for uploaded files"),
+    clear_existing: bool = Query(default=True, description="Clear old uploaded files before saving new ones"),
+):
+    filenames = [item.filename or "upload.txt" for item in files]
+    try:
+        response = await _upload_source_files_impl(files, source, clear_existing)
+    except Exception as exc:
+        await _write_pipeline_operation_log(
+            request,
+            operation_type="FILE_UPLOAD_FAILED",
+            operation_name="批量文件上传失败",
+            resource_type="uploaded_file",
+            resource_id=source,
+            after_data={
+                "fileCount": 0,
+                "requestedFileCount": len(files),
+                "source": source,
+                "fileNames": filenames,
+            },
+            result="FAILURE",
+            error_message=str(getattr(exc, "detail", exc)),
+        )
+        raise
+
+    saved_files = response.get("saved") or []
+    successful_files = [item for item in saved_files if item.get("status") == "done"]
+    # 数据版本 +1：旧版本识别/子图缓存不再被访问，由 TTL 自然回收
+    try:
+        from services.governance_cache_service import bump_data_version
+        response["dataVersion"] = bump_data_version(source)
+    except Exception:  # noqa: BLE001
+        pass
+    await _write_pipeline_operation_log(
+        request,
+        operation_type="FILE_UPLOAD",
+        operation_name="批量文件上传成功",
+        resource_type="uploaded_file",
+        resource_id=source,
+        after_data={
+            "fileCount": len(saved_files),
+            "successfulFileCount": len(successful_files),
+            "recordCount": int(response.get("records", 0) or 0),
+            "totalChars": int(response.get("totalChars", 0) or 0),
+            "source": source,
+            "fileNames": [item.get("name") for item in saved_files],
+        },
+    )
+    return response
 
 
 @router.delete("/files/{source}")
@@ -1415,7 +1854,12 @@ async def extract_stage(
                     "Extract stage=%s source=%s chunk=%s/%s chars=%s",
                     stage, source_label, i + 1, len(chunks), len(chunk),
                 )
-                results = client.run_workflow_for_stage(chunk, stage, source_label)
+                results = await asyncio.to_thread(
+                    client.run_workflow_for_stage,
+                    chunk,
+                    stage,
+                    source_label,
+                )
                 if results:
                     all_results.extend(results)
 
@@ -1620,8 +2064,7 @@ async def dify_direct_import(
         raise HTTPException(status_code=500, detail=f"Neo4j import failed: {e}")
 
 
-@router.post("/regulations/upload")
-async def upload_regulation_file(
+async def _upload_regulation_file_impl(
     file: UploadFile = File(...),
     import_to_neo4j: bool = Query(default=False, description="If true, also import generated Cypher to Neo4j"),
 ):
@@ -1721,6 +2164,55 @@ async def upload_regulation_file(
         "json_artifact": json_artifact,
         "importResult": import_result,
     }
+
+
+@router.post("/regulations/upload")
+async def upload_regulation_file(
+    request: Request,
+    file: UploadFile = File(...),
+    import_to_neo4j: bool = Query(default=False, description="If true, also import generated Cypher to Neo4j"),
+):
+    filename = file.filename or "regulation.txt"
+    try:
+        response = await _upload_regulation_file_impl(file, import_to_neo4j)
+    except Exception as exc:
+        await _write_pipeline_operation_log(
+            request,
+            operation_type="REGULATION_UPLOAD_FAILED",
+            operation_name="法律法规文件上传失败",
+            resource_type="regulation_file",
+            resource_id=filename,
+            after_data={
+                "fileCount": 0,
+                "requestedFileCount": 1,
+                "fileName": filename,
+                "importToNeo4j": import_to_neo4j,
+            },
+            result="FAILURE",
+            error_message=str(getattr(exc, "detail", exc)),
+        )
+        raise
+
+    file_data = response.get("file") or {}
+    await _write_pipeline_operation_log(
+        request,
+        operation_type="REGULATION_UPLOAD",
+        operation_name="法律法规文件上传成功",
+        resource_type="regulation_file",
+        resource_id=filename,
+        after_data={
+            "fileCount": 1,
+            "successfulFileCount": 1,
+            "fileName": filename,
+            "fileSize": int(file_data.get("size", 0) or 0),
+            "chunkCount": int(response.get("chunks", 0) or 0),
+            "nodeCount": int(response.get("nodes", 0) or 0),
+            "edgeCount": int(response.get("edges", 0) or 0),
+            "cypherStatementCount": int(response.get("cypherStatements", 0) or 0),
+            "importToNeo4j": import_to_neo4j,
+        },
+    )
+    return response
 
 
 @router.get("/json-artifacts")

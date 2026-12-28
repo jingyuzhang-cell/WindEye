@@ -1,0 +1,67 @@
+{
+  "Event": 6646,
+  "Feature": 3861,
+  "Regulation": 16410,
+  "EntityCompanyNode": 1966366,
+  "entity_to_Event_rels": {
+    "rel_count": 11375,
+    "a_count": 7483,
+    "b_count": 5686
+  },
+  "entity_to_Feature_rels": {
+    "rel_count": 7695,
+    "a_count": 7074,
+    "b_count": 3807
+  },
+  "entity_to_Regulation_rels": {
+    "rel_count": 75595,
+    "a_count": 24721,
+    "b_count": 15605
+  },
+  "center_count_徐工": {
+    "c": 80,
+    "sample_labels": [
+      [
+        "COMPANY",
+        "Entity",
+        "NODE"
+      ],
+      [
+        "COMPANY",
+        "Entity",
+        "NODE",
+        "SECURITY",
+        "PFUND"
+      ],
+      [
+        "COMPANY",
+        "Entity",
+        "NODE",
+        "PFCOMPANY"
+      ]
+    ]
+  },
+  "center_count_恒大": {
+    "c": 213,
+    "sample_labels": [
+      [
+        "COMPANY",
+        "Entity",
+        "NODE"
+      ],
+      [
+        "COMPANY",
+        "Entity",
+        "NODE",
+        "SECURITY",
+        "PFUND"
+      ],
+      [
+        "COMPANY",
+        "Entity",
+        "NODE",
+        "PFCOMPANY"
+      ]
+    ]
+  }
+}

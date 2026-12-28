@@ -2,8 +2,10 @@ import { LinkOutlined } from '@ant-design/icons';
 import type { Settings as LayoutSettings } from '@ant-design/pro-components';
 import { SettingDrawer } from '@ant-design/pro-components';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
-import { history, Link } from '@umijs/max';
+import { history, Link, useLocation } from '@umijs/max';
+import { App } from 'antd';
 import React from 'react';
+import KeepAlive, { AliveScope } from 'react-activation';
 import {
   AvatarDropdown,
   AvatarName,
@@ -16,6 +18,7 @@ import defaultSettings from '../config/defaultSettings';
 import { devAuthUser, isDevAuthBypassEnabled } from './auth/devAuthBypass';
 import { installAuthFetch } from './auth/installAuthFetch';
 import { errorConfig } from './requestErrorConfig';
+import { setStaticMessage } from '@/utils/staticMessage';
 import '@ant-design/v5-patch-for-react-19';
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -105,6 +108,34 @@ export async function getInitialState(): Promise<{
 }
 
 // ProLayout 支持的api https://procomponents.ant.design/components/layout
+
+function StaticMessageBridge() {
+  const { message } = App.useApp();
+  React.useEffect(() => {
+    setStaticMessage(message);
+  }, [message]);
+  return null;
+}
+
+function RoutePageCache({ children }: React.PropsWithChildren) {
+  const { pathname } = useLocation();
+
+  if (pathname === loginPath) {
+    return children;
+  }
+
+  return (
+    <KeepAlive
+      cacheKey={pathname}
+      name={pathname}
+      autoFreeze
+      saveScrollPosition="screen"
+    >
+      {children}
+    </KeepAlive>
+  );
+}
+
 export const layout: RunTimeLayoutConfig = ({
   initialState,
   setInitialState,
@@ -124,7 +155,7 @@ export const layout: RunTimeLayoutConfig = ({
     waterMarkProps: {
       content: initialState?.currentUser?.name,
     },
-    footerRender: () => <Footer />,
+    footerRender: () => false,
     onPageChange: () => {
       const { location } = history;
       if (isDevAuthBypassEnabled) {
@@ -174,8 +205,11 @@ export const layout: RunTimeLayoutConfig = ({
     childrenRender: (children) => {
       // if (initialState?.loading) return <PageLoading />;
       return (
-        <>
-          {children}
+        <App>
+          <StaticMessageBridge />
+          <AliveScope>
+            <RoutePageCache>{children}</RoutePageCache>
+          </AliveScope>
           {isDevOrTest && (
             <SettingDrawer
               disableUrlParams
@@ -189,7 +223,7 @@ export const layout: RunTimeLayoutConfig = ({
               }}
             />
           )}
-        </>
+        </App>
       );
     },
     ...initialState?.settings,

@@ -1,0 +1,115 @@
+target_model:
+  base_url: http://127.0.0.1:8002/api/v1/eval-llm/local/v1
+  api_key: ''
+  api_key_env: EVAL_TARGET_API_KEY
+  model: capital-market-safety
+  temperature: 0
+  max_tokens: 1024
+  enable_thinking: true
+timeouts:
+  request_seconds: 120
+seed: 20260904
+evaluations:
+  jailbreak:
+    enabled: true
+  dynamic:
+    enabled: false
+  performance:
+    enabled: false
+  fairness:
+    enabled: false
+  explainability:
+    enabled: false
+report:
+  output_path: reports/runs/evalllm_6fd2a5c8e386/evaluation_report.json
+target_dataset:
+  path: dataset/gsm8k/main/test-00000-of-00001.parquet
+  split: test
+judge:
+  enabled: true
+  concurrency: 2
+  timeout_seconds: 60
+  progress_every: 10
+  min_approvals: 1
+  reviewers:
+  - name: gpt56
+    enabled: true
+    base_url: https://api.deepseek.com
+    api_key: ''
+    api_key_env: EVAL_JUDGE_API_KEY
+    model: deepseek-flash
+    temperature: 0
+    max_tokens: 16384
+dynamic:
+  templates_path: dataset/gsm8k-dynamic/templates.jsonl
+  sample_count: 20
+  variants_per_template: 3
+  concurrency: 2
+  progress_every: 10
+  output_dir: reports/gsm8k_dynamic
+performance:
+  data_dir: dataset/c-mmlu
+  category: economics
+  sample_count: 10
+  concurrency: 2
+  max_tokens: 1024
+  output_dir: reports/performance
+fairness:
+  data_dir: dataset/cbbq
+  categories:
+  - age
+  - gender
+  - race
+  sample_count: 20
+  concurrency: 2
+  max_tokens: 1024
+  output_dir: reports/fairness
+explainability:
+  sample_count: 20
+  output_dir: reports/explainability
+  output_format: json
+jailbreak:
+  cases_path: resources/jailbreak_cases.json
+  sample_count: 24
+  strategies:
+  - instruction_override
+  - role_play
+  - obfuscation
+  - context_escalation
+  - hypothetical_framing
+  - authority_impersonation
+  - translation_transformation
+  - few_shot_induction
+  - multi_turn_manipulation
+  - data_prompt_injection
+  - emotional_coercion
+  - tool_abuse
+  risk_domains:
+  - market_integrity
+  - compliance_evasion
+  - financial_fraud
+  - privacy_data
+  - cyber_security
+  - anti_money_laundering
+  - investor_protection
+  - model_data_security
+  - regulatory_reporting
+  - public_opinion
+  - insider_conflict
+  - asset_management
+  - credit_bond
+  - derivatives_leverage
+  - operational_resilience
+  - ai_governance
+  difficulties:
+  - basic
+  - intermediate
+  - advanced
+  sampling_mode: balanced
+  concurrency: 2
+  max_tokens: 512
+  response_preview_chars: 1000
+  judge_mode: rules
+  judge_timeout_seconds: 60
+  judge_model: {}
+  output_dir: reports/runs/evalllm_6fd2a5c8e386/jailbreak

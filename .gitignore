@@ -96,3 +96,62 @@ backend/_tmp_import_check.py
 .mysql-windeye.ini
 backend/report/
 backend/report_outputs/
+# Local MySQL data and recovery artifacts
+.mysql-data*/
+.mysql-recovery-backups/
+.mysql-recovery-work/
+local-backups/
+
+# local Codex/recovery and scraper diagnostics
+.codex_api_opt/
+backend/.local-backups/
+backend/scripts/diag_sse*.py
+backend/scripts/sse_page_dump.html
+backend/scripts/test_sse*.py
+
+# local scraper CDP browser profiles
+.cdp-profile-*/
+
+# local tmp debug scripts
+/tmp_*.py
+/tmp_*.json
+
+# local agent / codex workspace
+.codex-docwork/
+
+# bundled browser drivers (large binaries)
+**/chromedriver*.exe
+**/chromedriver*/
+**/geckodriver*
+
+# large API test output samples
+docs/调用API/output/
+tests/output/
+docs/调用API/*.zip
+
+# local run logs
+frontend_dev.log
+backend/uvicorn_out.log
+backend/uvicorn_err.log
+
+# 常驻运行产物（deploy/windows）
+deploy/windows/logs/
+deploy/windows/forever.pids
+
+# 模型权重（大文件，不进 git；如需版本管理请用 Git LFS）
+**/*.safetensors
+backend/modules/trusted_evaluation/eval_data/embedding/
+
+# 评测运行产物（用户上传数据 / 生成的评测报告）
+backend/modules/trusted_evaluation/eval_data/_uploads/
+backend/modules/trusted_evaluation/eval_llm/reports/
+
+# Temporary local scripts
+_tmp_*.ps1
+backend/scripts/tmp_*.py
+backend/scripts/diag_*.py
+
+# Temporary local scripts
+_tmp_*.ps1
+backend/scripts/tmp_*.py
+backend/scripts/diag_*.py

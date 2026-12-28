@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useState, useCallback } from 'react'
 import { Spin, Empty, message, Button, Tooltip } from 'antd'
 import G6 from '@antv/g6'
-import axios from 'axios'
 import type { Subgraph, SubgraphNode, SubgraphEdge, AlignmentFeature, EntityCommunityMap } from '../types/api'
 import type { LegendStats } from './LegendPanel'
 import NodeContextMenu from './NodeContextMenu'
 import GraphToolbar, { LayoutMode } from './GraphToolbar'
-import { NODE_TYPE_COLORS, NODE_TYPE_LABELS, RELATION_LABELS, RISK_LEVEL_VISUAL, getNodeDisplayName } from './graphStyles'
+import { NODE_TYPE_COLORS, NODE_TYPE_LABELS, resolveRelationLabel, getNodeDisplayName, truncateNodeName } from './graphStyles'
 
 const VALID_NODE_TYPES = new Set(['COMPANY', 'PERSON', 'EVENT', 'SUB_EVENT', 'TIME', 'RiskFeature', 'RiskFactor', 'Action', 'Regulation', 'Law'])
 
@@ -24,21 +23,6 @@ const NODE_VISUAL: Record<string, { fill: string; stroke: string; size: number; 
 }
 
 const NODE_DEFAULT_VISUAL = { fill: '#F5F5F5', stroke: '#8c8c8c', size: 14, labelOffset: 5 }
-const RELATION_TEXT: Record<string, string> = {
-  INVEST: '投资',
-  GUARANTEE: '担保',
-  WORK: '任职',
-  CONTROLLER: '控制',
-  MENTION: '涉及',
-  TRIGGERS: '触发',
-  REFLECTS: '反映',
-  COMPLIES_WITH: '合规',
-  CAUSE: '因果',
-  BELONG: '归属',
-  TRANSACTION: '交易',
-  WARNING: '预警',
-  RELATED: '关联',
-}
 
 const COMMUNITY_COLORS = [
   '#1890ff', '#f5222d', '#52c41a', '#fa8c16', '#722ed1',
@@ -116,74 +100,6 @@ const EDGE_STYLE_MAP: Record<string, { stroke: string; lineDash?: number[]; line
 const EDGE_DEFAULT_STYLE = { stroke: '#cbd5e1', lineDash: [], lineWidth: 0.8, opacity: 0.4 }
 const PATH_EDGE_KEY_SEP = '->'
 
-const assignReadablePositions = (
-  nodes: any[],
-  edges: Array<{ source: string; target: string; relation?: string }>,
-) => {
-  if (nodes.length === 0) return
-
-  const adjacency = new Map<string, Set<string>>()
-  const relationMap = new Map<string, string>()
-  nodes.forEach((node) => adjacency.set(node.id, new Set()))
-  edges.forEach((edge) => {
-    const source = String(edge.source)
-    const target = String(edge.target)
-    adjacency.get(source)?.add(target)
-    adjacency.get(target)?.add(source)
-    relationMap.set(`${source}${PATH_EDGE_KEY_SEP}${target}`, edge.relation || '')
-    relationMap.set(`${target}${PATH_EDGE_KEY_SEP}${source}`, edge.relation || '')
-  })
-
-  const centerId = nodes
-    .slice()
-    .sort((a, b) => {
-      const degreeDiff = (adjacency.get(b.id)?.size || 0) - (adjacency.get(a.id)?.size || 0)
-      if (degreeDiff !== 0) return degreeDiff
-      if (a._type === 'COMPANY' && b._type !== 'COMPANY') return -1
-      if (b._type === 'COMPANY' && a._type !== 'COMPANY') return 1
-      return String(a.label).localeCompare(String(b.label), 'zh-CN')
-    })[0]?.id
-
-  const center = nodes.find((node) => node.id === centerId) || nodes[0]
-  center.x = 0
-  center.y = 0
-  center.size = Math.max(Number(center.size) || 0, 72)
-  center.style = {
-    ...(center.style || {}),
-    lineWidth: Math.max(Number(center.style?.lineWidth) || 0, 4),
-    shadowBlur: Math.max(Number(center.style?.shadowBlur) || 0, 14),
-    shadowColor: center.style?.shadowColor || 'rgba(40, 85, 209, 0.28)',
-  }
-
-  const centerNeighbors = new Set(adjacency.get(center.id) || [])
-  const ringNodes = nodes
-    .filter((node) => node.id !== center.id)
-    .sort((a, b) => {
-      const relationA = relationMap.get(`${center.id}${PATH_EDGE_KEY_SEP}${a.id}`) || 'ZZZ'
-      const relationB = relationMap.get(`${center.id}${PATH_EDGE_KEY_SEP}${b.id}`) || 'ZZZ'
-      const relationOrder = ['INVEST', 'MENTION', 'WORK', 'REFLECTS', 'GUARANTEE', 'CONTROLLER']
-      const relationDiff = relationOrder.indexOf(relationA) - relationOrder.indexOf(relationB)
-      if (relationDiff !== 0) return relationDiff
-      return String(a.label).localeCompare(String(b.label), 'zh-CN')
-    })
-
-  const oneHop = ringNodes.filter((node) => centerNeighbors.has(node.id))
-  const otherHop = ringNodes.filter((node) => !centerNeighbors.has(node.id))
-  const radius = Math.max(170, Math.min(230, nodes.length * 24))
-  const startAngle = -Math.PI / 2
-  const placeOnRing = (items: any[], r: number, angleOffset = 0) => {
-    const count = Math.max(1, items.length)
-    items.forEach((node, index) => {
-      const angle = startAngle + angleOffset + (Math.PI * 2 * index) / count
-      node.x = Math.cos(angle) * r
-      node.y = Math.sin(angle) * r
-    })
-  }
-
-  placeOnRing(oneHop, radius)
-  placeOnRing(otherHop, radius + 170, Math.PI / Math.max(3, otherHop.length || 3))
-}
-
 const buildG6Data = (
   subgraph: Subgraph | null,
   subjectIds?: string[],
@@ -250,47 +166,8 @@ const buildG6Data = (
     }
   }
 
-  // Resolve node type from unified format: type > entityType > entity_type > labels > heuristics
-  const resolveNodeType = (node: SubgraphNode): string => {
-    const t = node.type
-    if (t && VALID_NODE_TYPES.has(t)) return t
-    // Try uppercase variant (e.g. "Company" → "COMPANY")
-    if (t) {
-      const upper = (t as string).toUpperCase()
-      if (upper === 'COMPANY' || upper === 'SUBJECT') return 'COMPANY'
-      if (upper === 'PERSON') return 'PERSON'
-      if (upper === 'EVENT') return 'EVENT'
-      if (upper === 'SUB_EVENT') return 'SUB_EVENT'
-      if (upper === 'TIME') return 'TIME'
-      if (VALID_NODE_TYPES.has(upper)) return upper
-    }
-    // Unified format: check entityType then entity_type
-    const entType = (node as any).entityType as string | undefined
-    if (entType && VALID_NODE_TYPES.has(entType)) return entType
-    const entType2 = (node as any).entity_type as string | undefined
-    if (entType2 && VALID_NODE_TYPES.has(entType2)) return entType2
-
-    // Neo4j format: type info is in `labels` array
-    const labels = (node as any).labels as string[] | undefined
-    if (labels && labels.length > 0) {
-      for (const label of labels) {
-        const upper = typeof label === 'string' ? label.toUpperCase() : ''
-        if (upper === 'COMPANY' || upper === 'SUBJECT') return 'COMPANY'
-        if (upper === 'PERSON') return 'PERSON'
-        if (upper === 'EVENT') return 'EVENT'
-        if (upper === 'SUB_EVENT') return 'SUB_EVENT'
-        if (upper === 'TIME') return 'TIME'
-        if (VALID_NODE_TYPES.has(label)) return label
-      }
-      // Last resort: check first label after uppercasing
-      const first = String(labels[0])
-      if (VALID_NODE_TYPES.has(first)) return first
-      const upperFirst = first.toUpperCase()
-      if (VALID_NODE_TYPES.has(upperFirst)) return upperFirst
-    }
-    // Absolute fallback: return 'COMPANY' to prevent silent node filtering
-    return 'COMPANY'
-  }
+  // NOTE: Node type normalization is done by normalizeSubgraphNodes() in agentStore.
+  // All nodes arriving here already have .type set to a VALID_NODE_TYPES value.
 
   // Resolve edge relation from either frontend format (relation) or Neo4j/DRAEngine (label/type)
   const resolveEdgeRelation = (edge: SubgraphEdge): string => {
@@ -300,27 +177,26 @@ const buildG6Data = (
   const validNodeIds = new Set<string>()
   const nodes = subgraph.nodes
     .filter((n: SubgraphNode) => {
-      const nt = resolveNodeType(n)
-      if (nt === '' || !VALID_NODE_TYPES.has(nt)) {
-        console.warn('[EnhancedGraphPanel] Dropped node — resolved type not in VALID_NODE_TYPES:', { id: n.id, title: n.title, type: n.type, resolvedType: nt })
+      // normalizeSubgraphNodes() in agentStore already guarantees node.type ∈ VALID_NODE_TYPES
+      const nt = n.type
+      if (!VALID_NODE_TYPES.has(nt)) {
+        console.warn('[EnhancedGraphPanel] Dropped node — type not in VALID_NODE_TYPES:', { id: n.id, title: n.title, type: n.type, resolvedType: nt })
         return false
       }
       return true
     })
     .map((node: SubgraphNode) => {
       const nodeIdStr = String(node.id)
-      const nodeType = resolveNodeType(node)
+      const nodeType = node.type // normalizeSubgraphNodes() guarantees valid type
       validNodeIds.add(nodeIdStr)
       const visual = NODE_VISUAL[nodeType] ?? NODE_DEFAULT_VISUAL
       let label = getNodeDisplayName(node)
-      if (label.length > 15) label = label.slice(0, 12) + '...'
+      if (!label || label === String(node.id)) label = node.type || '?'
+      label = truncateNodeName(label, 20)
 
-      // Risk-level color mapping
-      const riskLevel = node.risk_level
-      const complianceScore = node.compliance_score ?? (node.properties as any)?.compliance_score
-      const riskVisual = riskLevel ? RISK_LEVEL_VISUAL[riskLevel] : null
-      const fillColor = riskVisual?.bg || visual.fill
-      const strokeColor = riskVisual?.border || visual.stroke
+      // 节点颜色使用类型可视化（移除风险等级覆盖）
+      const fillColor = visual.fill
+      const strokeColor = visual.stroke
 
       // Degree-based size
       const deg = degreeMap.get(nodeIdStr) || 1
@@ -329,9 +205,17 @@ const buildG6Data = (
       const isPathNode = pathNodeIds.has(nodeIdStr)
       const isSubject = subjectIdSet.has(nodeIdStr)
       const isNeighbor = neighborIdSet.has(nodeIdStr)
+      const isCenter = !!(node.meta?.isCenter)
+
+      // Performance: only show labels for important nodes
+      // With 979+ nodes, rendering all labels with background rects is the #1 bottleneck
+      const shouldShowLabel =
+        isSubject || isCenter || isNeighbor || isPathNode ||
+        deg >= 2 ||
+        nodeType === 'COMPANY'
 
       // Community coloring
-      const nodeName = getNodeDisplayName(node)
+      const nodeName = String(node.title || node.name || node.label || node.id)
       const communityMatch = nodeCommunityMap.get(nodeName) || nodeCommunityMap.get(String(node.id))
       const communityIds = communityMatch?.communityIds || []
       const communityRoles = communityMatch?.roles || []
@@ -344,17 +228,20 @@ const buildG6Data = (
       const communityStroke = communityColor ? communityColor.stroke : undefined
 
       // Keep entity type color visible; path state uses glow instead of replacing all borders.
-      const borderColor = isSubject ? '#2855D1'
+      const borderColor = isCenter ? '#F5A623'
+        : isSubject ? '#2855D1'
         : isNeighbor ? '#1890FF'
         : isPathNode ? strokeColor
         : isBridge ? communityStroke || strokeColor
         : communityStroke || strokeColor
-      const borderWidth = isSubject ? 4
+      const borderWidth = isCenter ? 5
+        : isSubject ? 4
         : isNeighbor ? 2
         : isPathNode ? 2.5
         : isBridge ? 3
         : 2
-      const finalSize = isSubject ? nodeSize * 1.3
+      const finalSize = isCenter ? nodeSize * 1.5
+        : isSubject ? nodeSize * 1.3
         : isBridge ? nodeSize * 1.2
         : isNeighbor ? nodeSize * 1.1
         : nodeSize
@@ -364,15 +251,17 @@ const buildG6Data = (
 
       return {
         id: nodeIdStr,
-        label,
+        // Only render label for important nodes — reduces canvas text rendering by ~70%
+        label: shouldShowLabel ? label : '',
         _type: nodeType,
         type: 'circle',
         size: finalSize,
-        _riskLevel: riskLevel || null,
-        _complianceScore: complianceScore ?? null,
+        _riskLevel: null,
+        _complianceScore: null,
         _isPathNode: isPathNode,
         _isSubject: isSubject,
         _isNeighbor: isNeighbor,
+        _isCenter: isCenter,
         _degree: deg,
         _communityIds: communityIds,
         _isBridge: isBridge,
@@ -382,11 +271,11 @@ const buildG6Data = (
           lineWidth: borderWidth,
           lineDash: lineDash,
           cursor: 'pointer',
-          shadowColor: riskLevel === 'high' ? 'rgba(245, 34, 45, 0.6)'
+          shadowColor: isCenter ? 'rgba(245, 166, 35, 0.55)'
             : isSubject ? 'rgba(40, 85, 209, 0.4)'
             : isPathNode ? 'rgba(40, 85, 209, 0.22)'
             : undefined,
-          shadowBlur: riskLevel === 'high' ? 20
+          shadowBlur: isCenter ? 20
             : isSubject ? 12
             : isPathNode ? 8
             : 0,
@@ -395,9 +284,9 @@ const buildG6Data = (
           position: 'bottom',
           offset: visual.labelOffset + Math.max(0, (finalSize - 20) * 0.3),
           style: {
-            fill: '#1e293b',
-            fontSize: isSubject ? 13 : (nodeType === 'COMPANY' ? 12 : 10),
-            fontWeight: isSubject ? 800 : (isNeighbor || isPathNode) ? 700 : (nodeType === 'COMPANY' ? 600 : 500),
+            fill: isCenter ? '#B45309' : '#1e293b',
+            fontSize: isCenter ? 14 : isSubject ? 13 : (nodeType === 'COMPANY' ? 12 : 10),
+            fontWeight: isCenter ? 900 : isSubject ? 800 : (isNeighbor || isPathNode) ? 700 : (nodeType === 'COMPANY' ? 600 : 500),
             background: {
               fill: 'rgba(255, 255, 255, 0.92)',
               padding: [2, 4, 2, 4],
@@ -412,7 +301,7 @@ const buildG6Data = (
     .filter((e: SubgraphEdge) => validNodeIds.has(String(e.source)) && validNodeIds.has(String(e.target)))
     .map((edge: SubgraphEdge, idx: number) => {
       const relation = resolveEdgeRelation(edge)
-      const relationLabel = RELATION_TEXT[relation] || RELATION_LABELS[relation] || relation
+      const relationLabel = resolveRelationLabel(relation)
       const relStyle = EDGE_STYLE_MAP[relation] ?? EDGE_DEFAULT_STYLE
       // Confidence-based width scaling: strong >0.8 = +1px, weak <0.5 = -0.5px + lower opacity
       const confidence = edge.confidence
@@ -424,14 +313,22 @@ const buildG6Data = (
       const readableEdgeKey = `${edge.source}${PATH_EDGE_KEY_SEP}${edge.target}`
       const isPathEdge = pathEdgeKeys.has(readableEdgeKey) || pathEdgeKeys.has(edgeKey) || pathEdgeIds.has(String(edge.id || ''))
       if (isPathEdge) renderedPathEdgeCount += 1
+
+      // Performance: only show edge labels for path edges, key relations, or high-confidence edges
+      const KEY_EDGE_RELATIONS = new Set(['INVEST', 'GUARANTEE', 'CONTROLLER', 'MENTION', 'TRIGGERS', 'CAUSE'])
+      const showEdgeLabel =
+        isPathEdge ||
+        KEY_EDGE_RELATIONS.has(relation) ||
+        (confidence !== undefined && confidence > 0.8)
+
       return {
-        id: String(edge.id || `edge-${idx}`),
+        id: String(edge.id || `${edge.source}|${edge.target}|${relation}`),
         source: String(edge.source),
         target: String(edge.target),
         relation,
         type: 'line',
         _isPathEdge: isPathEdge,
-        label: relationLabel,
+        label: showEdgeLabel ? relationLabel : '',
         labelCfg: {
           autoRotate: true,
           refX: 0,
@@ -457,7 +354,7 @@ const buildG6Data = (
         },
       }
     })
-  assignReadablePositions(nodes, edges)
+  // NOTE: positions are assigned by G6's force-directed layout — no pre-positioning needed
   console.log(`[buildG6Data] rendered nodes=${nodes.length} edges=${edges.length} pathNodes=${pathNodeIds.size} pathEdges=${renderedPathEdgeCount}`)
   console.log('[buildG6Data] rendered details:', { pathEdgeKeys: pathEdgeKeys.size, pathEdgeIds: pathEdgeIds.size })
   return { nodes, edges, pathNodeIds, pathEdgeKeys }
@@ -469,7 +366,6 @@ export interface EnhancedGraphPanelHandle {
   focusNode: (nodeId: string) => void
   resetHighlight: () => void
   clear: () => void
-  searchAndExpand: (nodeId: string, nodeType: string) => void
   dimNonFocused: (subjectIds: string[], neighborIds: string[]) => void
   toggleCategory: (cat: string) => void
   applyHighlight: (cat: string | null) => void
@@ -480,7 +376,9 @@ interface Props {
   subgraph: Subgraph | null
   alignmentFeatures: AlignmentFeature[]
   entityCommunityMap?: EntityCommunityMap | null
+  queryVersion?: number
   onNodeDoubleClick?: (nodeId: string, nodeName: string, nodeType: string) => void
+  onNodeExpand?: (nodeId: string) => void
   onNodeHover?: (nodeId: string | null) => void
   highlightedEntity?: string | null
   onNodeClick?: (node: SubgraphNode) => void
@@ -489,7 +387,7 @@ interface Props {
 }
 
 export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
-  ({ subgraph, alignmentFeatures, entityCommunityMap, onNodeDoubleClick, onNodeClick, onCanvasClick, onStatsChange, highlightedEntity }, ref) => {
+  ({ subgraph, alignmentFeatures, entityCommunityMap, queryVersion, onNodeDoubleClick, onNodeExpand, onNodeClick, onCanvasClick, onStatsChange, highlightedEntity }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const graphRef = useRef<any>(null)
     const subgraphRef = useRef(subgraph)
@@ -505,7 +403,12 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
     const [layoutMode, setLayoutMode] = useState<LayoutMode>('concentric')
     const [pathOnly, setPathOnly] = useState(false)
     const pathNodeIdsRef = useRef<Set<string>>(new Set())
+    const highRiskNodeIdsRef = useRef<Set<string>>(new Set())
+    const centerNodeIdsRef = useRef<Set<string>>(new Set())
+    const pathEdgeIdsRef = useRef<Set<string>>(new Set())
     const suppressNextCanvasClickRef = useRef(false)
+  // 布局稳定性：筛选/跳数切换时恢复已有节点位置，避免整图跳位
+  const positionCacheRef = useRef<Map<string, { x: number; y: number }>>(new Map())
 
     // Interactive filtering state
     const [activeNodeFilters, setActiveNodeFilters] = useState<Set<string>>(new Set())
@@ -562,7 +465,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
       setActiveNodeFilters(new Set())
       setActiveEdgeFilters(new Set())
     }
-    const clearAllFilters = () => {
+    const clearAllFilters = useCallback(() => {
       setActiveNodeFilters(new Set())
       setActiveEdgeFilters(new Set())
       setActiveRiskFilters(new Set())
@@ -572,7 +475,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
         g.getNodes().forEach((n: any) => g.showItem(n))
         g.getEdges().forEach((e: any) => g.showItem(e))
       }
-    }
+    }, [])
 
     const syncGraphStats = useCallback(() => {
       const g = graphRef.current
@@ -627,112 +530,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
       })
     }, [])
 
-    const searchAndExpand = useCallback(
-      async (nodeId: string, nodeType: string) => {
-        const graph = graphRef.current
-        if (!graph) {
-          console.warn('Graph instance not ready for expansion')
-          return
-        }
-
-        message.loading({ content: 'Exploring connections...', key: 'expand' })
-        try {
-          const url = `/api/v1/graph/expand?id=${encodeURIComponent(nodeId)}&type=${encodeURIComponent(nodeType)}`
-          const res = await axios.get(url)
-
-          const data = res.data
-          if (!data || !Array.isArray(data.nodes)) {
-            throw new Error('Invalid response format from server')
-          }
-
-          const { nodes: rawNodes, edges: rawEdges } = data
-          const nN = (rawNodes || []).map(normalizeNeo4jNode)
-          const nE = (rawEdges || []).map(normalizeNeo4jEdge)
-          const addedNodeIds = new Set<string>()
-
-          nN.forEach((n: SubgraphNode) => {
-            const idStr = String(n.id)
-            if (!graph.findById(idStr)) {
-              const v = NODE_VISUAL[n.type] || NODE_DEFAULT_VISUAL
-              let label = getNodeDisplayName(n)
-              if (label.length > 15) label = label.slice(0, 12) + '...'
-              try {
-                graph.addItem('node', {
-                  id: idStr,
-                  label,
-                  type: 'circle',
-                  _type: n.type,
-                  size: v.size,
-                  style: {
-                    fill: v.fill,
-                    stroke: v.stroke,
-                    lineWidth: 2,
-                    cursor: 'pointer',
-                  },
-                  labelCfg: {
-                    position: 'bottom',
-                    offset: v.labelOffset,
-                    style: {
-                      fill: '#1e293b',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      background: {
-                        fill: 'rgba(255,255,255,0.85)',
-                        padding: [2, 4, 2, 4],
-                        radius: 4,
-                      },
-                    },
-                  },
-                })
-                addedNodeIds.add(idStr)
-              } catch (e) {
-                // Node may already exist, skip silently
-              }
-            } else {
-              addedNodeIds.add(idStr)
-            }
-          })
-
-          const seenEdges = new Set<string>()
-          nE.forEach((e: SubgraphEdge, idx: number) => {
-            const src = String(e.source)
-            const tgt = String(e.target)
-            const edgeKey = `${src}→${tgt}→${e.relation}`
-            if (seenEdges.has(edgeKey)) return
-            seenEdges.add(edgeKey)
-
-            if (!graph.findById(src) || !graph.findById(tgt)) return
-
-            const relStyle = EDGE_STYLE_MAP[e.relation] ?? EDGE_DEFAULT_STYLE
-            const edgeId = `edge-exp-${nodeId}-${idx}-${Date.now()}`
-            try {
-              graph.addItem('edge', {
-                id: edgeId,
-                source: src,
-                target: tgt,
-                relation: e.relation,
-                type: 'quadratic',
-                style: { ...relStyle, endArrow: true, curvature: 0.15 },
-              })
-            } catch (err) {
-              // Edge may already exist, skip silently
-            }
-          })
-
-          graph.layout()
-          syncGraphStats()
-          graph.focusItem(String(nodeId), true)
-
-          message.success({ content: 'Exploration complete', key: 'expand' })
-        } catch (err) {
-          console.error('Expand failed:', err)
-          message.error({ content: 'Exploration failed', key: 'expand' })
-        }
-      },
-      [syncGraphStats]
-    )
-
-    // ── Toolbar handlers ──
+      // ── Toolbar handlers ──
     const handleZoomIn = useCallback(() => {
       const g = graphRef.current
       if (!g) return
@@ -748,7 +546,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
     }, [])
 
     const handleFitView = useCallback(() => {
-      graphRef.current?.fitView(35)
+      try { graphRef.current?.fitView(35) } catch {}
     }, [])
 
     const handleToggleFullscreen = useCallback(() => {
@@ -820,12 +618,13 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
             })
           }
 
-          // BFS to compute hop distances from any subject node
+          // BFS to compute hop distances from any subject node (index-pointer for O(1) dequeue)
           const hop = new Map<string, number>()
           const queue: string[] = []
           for (const sid of subjectIds) { hop.set(sid, 0); queue.push(sid) }
-          while (queue.length > 0) {
-            const cur = queue.shift()!
+          let head = 0
+          while (head < queue.length) {
+            const cur = queue[head++]
             const curHop = hop.get(cur) || 0
             for (const nb of adj.get(cur) || []) {
               if (!hop.has(nb)) { hop.set(nb, curHop + 1); queue.push(nb) }
@@ -885,12 +684,12 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
             const pos = allPositions.get(n.getID())
             if (pos) g.updateItem(n, { x: pos.x, y: pos.y })
           })
-          g.fitView(35)
+          try { g.fitView(35) } catch {}
           break
         }
       }
       if (mode !== 'concentric') {
-        setTimeout(() => g.fitView(35), 400)
+        setTimeout(() => { try { g.fitView(35) } catch {} }, 400)
       }
     }, [])
 
@@ -914,7 +713,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
         g.getNodes().forEach((n: any) => g.showItem(n))
         g.getEdges().forEach((e: any) => g.showItem(e))
       }
-      g.fitView(35)
+      try { g.fitView(35) } catch {}
     }, [])
 
     const handleTogglePathOnly = useCallback(() => {
@@ -924,6 +723,20 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
         return next
       })
     }, [applyPathOnlyFilter])
+
+    useEffect(() => {
+      if (queryVersion === undefined) return
+      setVisibleCategories(new Set(VALID_NODE_TYPES))
+      setActiveNodeFilters(new Set())
+      setActiveEdgeFilters(new Set())
+      setActiveRiskFilters(new Set())
+      setPathOnly(false)
+      setLayoutMode('concentric')
+      clearAllFilters()
+      if (graphRef.current) {
+        try { graphRef.current.fitView(35) } catch {}
+      }
+    }, [queryVersion, clearAllFilters])
 
     // ── Context menu handlers ──
     const handleContextViewDetail = useCallback(() => {
@@ -938,9 +751,9 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
     }, [contextMenu.nodeId, onNodeClick])
 
     const handleContextExpand = useCallback(() => {
-      searchAndExpand(contextMenu.nodeId, contextMenu.nodeType)
+      onNodeExpand?.(contextMenu.nodeId)
       setContextMenu((prev) => ({ ...prev, visible: false }))
-    }, [contextMenu.nodeId, contextMenu.nodeType, searchAndExpand])
+    }, [contextMenu.nodeId, onNodeExpand])
 
     const handleContextGenerateReport = useCallback(() => {
       // Dispatch a custom event that the parent can listen to for switching to risk tab
@@ -958,14 +771,40 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
     useImperativeHandle(ref, () => ({
       refresh: (sg, _alignedFeatures, subjectIds, neighborIds) => {
         if (!graphRef.current) return
+        const graph = graphRef.current
+        // 记录现有节点位置，供 changeData 后回填
+        graph.getNodes().forEach((n: any) => {
+          const m = n.getModel()
+          if (m && m.x != null && m.y != null) {
+            positionCacheRef.current.set(String(n.getID()), { x: m.x, y: m.y })
+          }
+        })
         const g6Data = buildG6Data(sg, subjectIds, neighborIds, entityCommunityMap)
         pathNodeIdsRef.current = g6Data.pathNodeIds || new Set()
-        graphRef.current.changeData(g6Data)
-        graphRef.current.fitView(35)
+        highRiskNodeIdsRef.current = new Set(
+          g6Data.nodes.filter((node: any) => node._riskLevel === 'high').map((node: any) => node.id),
+        )
+        centerNodeIdsRef.current = new Set(
+          g6Data.nodes.filter((node: any) => node._isCenter).map((node: any) => node.id),
+        )
+        pathEdgeIdsRef.current = new Set(
+          g6Data.edges.filter((edge: any) => edge._isPathEdge).map((edge: any) => edge.id),
+        )
+
+        graph.changeData(g6Data)
+        // 回填已有节点位置，新增节点交由布局微调
+        g6Data.nodes.forEach((nd: any) => {
+          const pos = positionCacheRef.current.get(String(nd.id))
+          if (pos) {
+            const item = graph.findById(String(nd.id))
+            if (item) graph.updateItem(item, { x: pos.x, y: pos.y })
+          }
+        })
+        try { graph.fitView(35) } catch {}
         syncGraphStats()
         if (pathOnly) applyPathOnlyFilter(true)
       },
-      fitView: () => graphRef.current?.fitView(35),
+      fitView: () => { try { graphRef.current?.fitView(35) } catch {} },
       resetHighlight: () => {
         if (!graphRef.current) return
         graphRef.current.getNodes().forEach((n: any) => graphRef.current?.clearItemStates(n))
@@ -975,7 +814,6 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
         if (!graphRef.current) return
         graphRef.current.focusItem(nodeId, true)
       },
-      searchAndExpand,
       toggleCategory,
       applyHighlight,
       translateCanvas: (dx, dy) => {
@@ -1026,7 +864,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
             container: containerRef.current,
             width: containerRef.current.clientWidth,
             height: containerRef.current.clientHeight,
-            layout: { type: 'preset' },
+            layout: { type: 'force', preventOverlap: true, nodeSpacing: 40, linkDistance: 150, maxIteration: 1 },
             defaultNode: { type: 'circle', size: 20 },
             defaultEdge: { type: 'line', style: { endArrow: true } },
             modes: { default: ['drag-canvas', 'zoom-canvas', 'drag-node'] },
@@ -1043,8 +881,17 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
           if (initialSubgraph) {
             const g6Data = buildG6Data(initialSubgraph, undefined, undefined, entityCommunityMap)
             pathNodeIdsRef.current = g6Data.pathNodeIds || new Set()
+            highRiskNodeIdsRef.current = new Set(
+              g6Data.nodes.filter((node: any) => node._riskLevel === 'high').map((node: any) => node.id),
+            )
+            centerNodeIdsRef.current = new Set(
+              g6Data.nodes.filter((node: any) => node._isCenter).map((node: any) => node.id),
+            )
+            pathEdgeIdsRef.current = new Set(
+              g6Data.edges.filter((edge: any) => edge._isPathEdge).map((edge: any) => edge.id),
+            )
             graph.changeData(g6Data)
-            graph.fitView(35)
+            try { graph.fitView(35) } catch {}
           }
           syncGraphStats()
 
@@ -1054,7 +901,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
                 containerRef.current.clientWidth,
                 containerRef.current.clientHeight
               )
-              graphRef.current.fitView(35)
+              try { graphRef.current.fitView(35) } catch {}
             }
           })
           resizeObserver.observe(containerRef.current)
@@ -1075,24 +922,19 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
             const nodeId = e.item?.getID()
             const nodeType = e.item?.getModel()._type || 'COMPANY'
             const nodeName = e.item?.getModel().label || nodeId
+            // 双击 = 后端 1 跳展开（由父组件调用 POST /api/v1/graph/expand/{node_id}）
             onNodeDoubleClick?.(nodeId, nodeName, nodeType)
-            searchAndExpand(nodeId, nodeType)
           })
           graph.on('node:mouseenter', (e: any) => {
             const model = e.item?.getModel()
             const nodeType = model?._type || ''
-            const riskLevel = model?._riskLevel
-            const complianceScore = model?._complianceScore
             const tooltipEl = document.getElementById('windeye-node-tooltip')
             if (tooltipEl) {
               const typeLabel = NODE_TYPE_LABELS[nodeType] || nodeType
               const typeColor = NODE_TYPE_COLORS[nodeType] || '#8c8c8c'
-              const rv = riskLevel ? RISK_LEVEL_VISUAL[riskLevel] : null
               tooltipEl.innerHTML = `
                 <div style="font-weight:600;font-size:13px;color:#1e293b;margin-bottom:4px">${model?.label || model?.id || ''}</div>
                 <span style="display:inline-block;padding:1px 8px;border-radius:4px;font-size:11px;font-weight:600;color:${typeColor};background:${typeColor}15;border:1px solid ${typeColor}30">${typeLabel}</span>
-                ${rv ? `<span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:4px;font-size:11px;font-weight:600;color:${rv.border};background:${rv.bg};border:1px solid ${rv.border}40">${rv.label}</span>` : ''}
-                ${complianceScore !== undefined && complianceScore !== null ? `<div style="margin-top:6px;font-size:11px;color:#64748b">合规指标总分：<b style="color:#1677ff">${Number(complianceScore).toFixed(1)}</b></div>` : ''}
               `
               tooltipEl.style.display = 'block'
             }
@@ -1136,15 +978,29 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
             onCanvasClick?.()
           })
 
-          // Pulse animation: outer ring glow for high-risk nodes (pulsing shadowBlur)
+          // Combined animation loop: pulse high-risk nodes + dash-offset path edges
+          // Runs at ~15fps (every 4th rAF), pauses when tab is hidden.
           let pulseFrame = 0
-          const pulseHighRiskNodes = () => {
+          let dashOffset = 0
+          const animateAll = () => {
             if (!graph || graph.destroyed) return
+            if (document.visibilityState === 'hidden') {
+              ;(graph as any).__animTimer = requestAnimationFrame(animateAll)
+              return
+            }
             pulseFrame++
-            const glowIntensity = 15 + 10 * Math.sin(pulseFrame * 0.06)
-            graph.getNodes().forEach((n: any) => {
-              const model = n.getModel()
-              if (model._riskLevel === 'high') {
+            // Throttle to ~15fps (every 4th rAF) for large graphs
+            if (pulseFrame % 4 !== 0) {
+              ;(graph as any).__animTimer = requestAnimationFrame(animateAll)
+              return
+            }
+            const glowIntensity = 15 + 10 * Math.sin(pulseFrame * 0.012)
+            // 中心节点实体光圈：金色呼吸光晕
+            const centerGlowIntensity = 20 + 8 * Math.sin(pulseFrame * 0.01)
+            dashOffset = (dashOffset + 0.3) % 16
+            highRiskNodeIdsRef.current.forEach((id) => {
+              const n = graph.findById(id)
+              if (n) {
                 const container = n.getContainer?.()
                 if (container) {
                   const circle = container.getChildByIndex?.(0)
@@ -1154,27 +1010,30 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
                 }
               }
             })
-            ;(graph as any).__pulseTimer = requestAnimationFrame(pulseHighRiskNodes)
-          }
-          ;(graph as any).__pulseTimer = requestAnimationFrame(pulseHighRiskNodes)
-
-          // Path flow animation
-          let dashOffset = 0
-          const animatePathEdges = () => {
-            if (!graph || graph.destroyed) return
-            dashOffset = (dashOffset + 0.3) % 16
-            graph.getEdges().forEach((edge: any) => {
-              const model = edge.getModel()
-              if (model._isPathEdge) {
+            centerNodeIdsRef.current.forEach((id) => {
+              const n = graph.findById(id)
+              if (n) {
+                const container = n.getContainer?.()
+                if (container) {
+                  const circle = container.getChildByIndex?.(0)
+                  if (circle && typeof circle.attr === 'function') {
+                    circle.attr('shadowBlur', centerGlowIntensity)
+                  }
+                }
+              }
+            })
+            pathEdgeIdsRef.current.forEach((id) => {
+              const edge = graph.findById(id)
+              if (edge) {
                 const keyShape = edge.getKeyShape?.()
                 if (keyShape && typeof keyShape.attr === 'function') {
                   keyShape.attr('lineDashOffset', -dashOffset)
                 }
               }
             })
-            ;(graph as any).__pathFlowTimer = requestAnimationFrame(animatePathEdges)
+            ;(graph as any).__animTimer = requestAnimationFrame(animateAll)
           }
-          ;(graph as any).__pathFlowTimer = requestAnimationFrame(animatePathEdges)
+          ;(graph as any).__animTimer = requestAnimationFrame(animateAll)
 
           setLoading(false)
           return () => resizeObserver.disconnect()
@@ -1186,11 +1045,10 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
       init()
       return () => {
         mounted = false
-        if ((graph as any).__pulseTimer) cancelAnimationFrame((graph as any).__pulseTimer)
-        if ((graph as any).__pathFlowTimer) cancelAnimationFrame((graph as any).__pathFlowTimer)
+        if ((graph as any).__animTimer) cancelAnimationFrame((graph as any).__animTimer)
         graph?.destroy()
       }
-    }, [syncGraphStats, searchAndExpand])
+    }, [syncGraphStats])
 
     return (
       <div style={styles.root}>
@@ -1248,7 +1106,7 @@ export const EnhancedGraphPanel = forwardRef<EnhancedGraphPanelHandle, Props>(
 )
 
 const styles: Record<string, React.CSSProperties> = {
-  root: { display: 'flex', flexDirection: 'column', height: '100%', background: '#f8fafc' },
+  root: { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', background: '#f8fafc' },
   graphArea: { flex: 1, position: 'relative', overflow: 'hidden' },
   graphCanvas: { width: '100%', height: '100%' },
 }

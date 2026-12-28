@@ -16,11 +16,17 @@ import type {
   ComplianceIndicator,
   EntityCandidate,
   ExpandedCommunityResult,
+  RiskTransmissionResult,
+  CommunityDiscoveryStandaloneResponse,
+  RiskPathsResponse,
 } from '../types/api'
-import { generateComplianceCommunityReport, saveEntityAlias, searchEntityCandidates, sendUnifiedStream } from '../api/agent'
+import { exportAnalysisReport, saveEntityAlias, searchEntityCandidates, sendUnifiedStream, fetchCommunityDiscovery, fetchRiskPaths } from '../api/agent'
 import { getNodeDisplayName } from '../components/graphStyles'
+import { searchAllGraph, expandGraphNode } from '@/api/knowledgeGraph'
+import { message } from 'antd'
 
 const generateSessionId = () => `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+const generateMessageId = (prefix: 'user' | 'asst') => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 const ENTITY_ALIAS_STORAGE_KEY = 'windeye.entityAliases.v1'
 
 // Normalize nodes from Neo4j format {id, labels, properties} to frontend format {id, type, ...}
@@ -32,10 +38,17 @@ export function normalizeSubgraphNodes(rawNodes: any[]): any[] {
     // Already has a valid `type` field (DRAEngine format) — inject unified fields
     if (n.type && VALID_TYPES.has(n.type)) {
       const props = n.properties || {}
+      // Preserve isCenter flag from backend into meta.isCenter for graph highlighting & centering
+      const existingMeta = n.meta || {}
+      const hasCenterFlag = !!(n.isCenter || n.isMatched)
+      const meta = hasCenterFlag
+        ? { ...existingMeta, isCenter: true }
+        : (Object.keys(existingMeta).length > 0 ? existingMeta : undefined)
       return {
         ...n,
         properties: props,
         raw: n,
+        meta,
         entityType: n.entityType || n.type,
         entity_type: n.entity_type || n.type,
         label: n.label || n.title || n.name || String(n.id),
@@ -80,7 +93,7 @@ export function normalizeSubgraphNodes(rawNodes: any[]): any[] {
         : upper === 'REGULATION' ? 'Regulation'
         : VALID_TYPES.has(n.type) ? n.type
         : VALID_TYPES.has(upper) ? upper
-        : n.type // Preserve original type so downstream resolveNodeType can handle it
+        : 'COMPANY'
     }
 
     // Unified format: check entity_type from backend normalization
@@ -127,6 +140,12 @@ export function normalizeSubgraphNodes(rawNodes: any[]): any[] {
       year: n.year ?? props.year,
       risk_level: (n.risk_level || props.risk_level || '').toString().toLowerCase() || undefined,
       compliance_score: n.compliance_score ?? props.compliance_score,
+      meta: (() => {
+        const existingMeta = n.meta || {}
+        const hasCenterFlag = !!(n.isCenter || n.isMatched)
+        if (hasCenterFlag) return { ...existingMeta, isCenter: true }
+        return Object.keys(existingMeta).length > 0 ? existingMeta : undefined
+      })(),
     }
   })
 }
@@ -212,10 +231,7 @@ function compactText(value: unknown, fallback = ''): string {
 }
 
 function getSubgraphNodeName(node: any): string {
-  return compactText(
-    node?.title || node?.zh_name || node?.name || node?.label || node?.properties?.name || node?.properties?.COMPANY_NM || node?.id,
-    '未知实体',
-  )
+  return compactText(getNodeDisplayName(node), '未知实体')
 }
 
 function buildGraphQaAnswer(
@@ -349,15 +365,41 @@ function buildPartialRiskAnswer(query: string, report: RiskReport | null, subgra
 
 function extractAmbiguousShortMention(query: string): string | null {
   const trimmed = query.trim()
+  if (/有限公司|有限责任|股份有限公司|集团有限公司|控股集团有限公司|投资管理有限公司|金融服务有限公司/.test(trimmed)) {
+    return null
+  }
+  const stopWords = new Set([
+    '你好', '您好', '谢谢', '帮助', '哪些', '公司', '关系', '关联',
+    '查询', '搜索', '风险', '合规', '这个', '那个', '怎么', '如何',
+  ])
+  // Conversational responses that are replies to a candidate picker,
+  // not new entity queries (e.g. "不是银行", "换一批", "第一个").
+  // NOTE: do NOT add a catch-all like /^.{1,4}$/ — it would block
+  // legitimate 2-char Chinese abbreviations like "恒大", "平安", "万科".
+  const conversationalPatterns = [
+    /^(不是|不对|不行|错了|换|重来|再|别|不要|没有)/,
+    /^(第一个|第二个|第三个|第[一二三四五六七八九十\d]+个?)/,
+    /^(选择|选|确认|就|要|给我|帮我|再来|重新)/,
+    /^(不是这|不全|没有我|没找到|搜不到|太多了|不够)/,
+  ]
+  if (conversationalPatterns.some((p) => p.test(trimmed))) {
+    return null
+  }
+  // A bare brand or company abbreviation such as \u201C\u4E00\u5FC3\u5802\u201D is exactly the
+  // situation that requires subject disambiguation. Previously only names
+  // ending in \u201C\u96C6\u56E2/\u516C\u53F8\u201D entered this branch.
+  if (/^[\u4e00-\u9fa5A-Za-z0-9（）()·\-]{2,40}$/.test(trimmed)
+    && !stopWords.has(trimmed)
+    && !/你好|您好|谢谢|帮助|什么|哪些|查询|搜索|关系|介绍|是谁|怎么|如何/.test(trimmed)) {
+    return trimmed
+  }
   if (/^[\u4e00-\u9fa5]{2,12}(?:集团|公司|控股|证券|银行|保险|基金|资本)$/.test(trimmed)
     && !/有限公司|有限责任|股份有限公司|集团有限公司|控股集团有限公司/.test(trimmed)) {
     return trimmed
   }
-  if (/有限公司|有限责任|股份有限公司|集团有限公司|控股集团有限公司|投资管理有限公司|金融服务有限公司/.test(query)) return null
   const match = query.match(/^\s*([\u4e00-\u9fa5]{2,12}(?:集团|公司|控股|证券|银行|保险|基金|资本)?)(?:\s|与|和|的|有|关|查|风险|合规|传导|群体|社区|报告)/)
   const mention = match?.[1]?.trim()
   if (!mention) return null
-  const stopWords = new Set(['哪些', '公司', '关系', '关联', '查询', '风险', '合规', '这个', '那个'])
   return stopWords.has(mention) ? null : mention
 }
 
@@ -443,6 +485,7 @@ function toLocalEntityCandidate(alias: string, name: string, index: number): Ent
     match_score: 0.72,
     confidence: 0.68,
     reason: '当前图谱主体匹配',
+    degree: 0,
   }
 }
 
@@ -462,7 +505,7 @@ function mergeEntityCandidates(
   })
   return [...merged.values()]
     .filter((item) => item.entity_type?.toUpperCase() !== 'EVENT')
-    .sort((a, b) => (b.match_score || 0) - (a.match_score || 0))
+    .sort((a, b) => (b.degree || 0) - (a.degree || 0))
     .slice(0, 30)
 }
 
@@ -474,16 +517,12 @@ function buildClarifyAnswer(mention: string, candidates: string[] = []): string 
 }
 
 function buildCandidateConfirmAnswer(mention: string, candidates: EntityCandidate[]): string {
-  const names = candidates.map((item, index) => `${index + 1}. ${item.canonical_name}`).join('\n')
-  return `你说的“${mention}”可能对应多个主体。请选择一个确认；确认后会把“${mention}”保存为该主体的别名，后续可直接用简称查询。\n${names}`
-}
-
-function shouldAutoResolveCandidate(originalQuery: string, candidates: EntityCandidate[]): boolean {
-  const trimmed = originalQuery.trim()
-  if (/^[\u4e00-\u9fa5]{2,12}(?:集团|公司|控股|证券|银行|保险|基金|资本)$/.test(trimmed)) {
-    return false
-  }
-  return candidates.length === 1 && (candidates[0].match_score || 0) >= 0.95
+  const names = candidates.map((item, index) => {
+    const score = item.match_score != null ? `（匹配 ${(item.match_score * 100).toFixed(0)}%）` : ''
+    const deg = item.degree != null && item.degree > 0 ? ` 度 ${item.degree}` : ''
+    return `${index + 1}. ${item.canonical_name}${score}${deg}`
+  }).join('\n')
+  return `检测到\u201C${mention}\u201D可能是简称，图谱中找到 ${candidates.length} 个候选实体（按相似度+关联度排序）：\n${names}\n\n请选择一个主体确认，确认后系统将开始风险传导、群体发现和治理分析。`
 }
 
 function buildConfirmedEntityRiskQuery(alias: string, candidate: EntityCandidate, originalQuery: string): string {
@@ -526,7 +565,10 @@ function buildReportAnswer(report: RiskReport): string {
     lines.push('')
     lines.push('异常关系：')
     anomalies.slice(0, 3).forEach((a, index) => {
-      lines.push(`${index + 1}. ${a.anomaly_type || '异常'}：${compactText(a.evidence, '暂无证据说明')}`)
+      const evidenceText = compactText(a.evidence, '')
+      const entities = (a.affected_entities || []).filter(Boolean).join('、')
+      const detail = evidenceText || (entities ? `涉及 ${entities}` : '暂无证据说明')
+      lines.push(`${index + 1}. ${a.anomaly_type || '异常'}：${detail}`)
     })
   }
 
@@ -550,26 +592,8 @@ function buildReportAnswer(report: RiskReport): string {
   return lines.join('\n').slice(0, 1800)
 }
 
-function pickCommunityReportSeedNames(
-  query: string,
-  resolvedEntities: ResolvedEntity[] = [],
-  subgraph: Subgraph | null = null,
-): string[] {
-  const resolved = resolvedEntities
-    .map((item) => item.canonical_name || item.raw)
-    .filter((name): name is string => Boolean(name))
-  if (resolved.length > 0) return resolved.slice(0, 3)
-
-  const nodeNames = (subgraph?.nodes || [])
-    .map((node: any) => getNodeDisplayName(node))
-    .filter((name) => Boolean(name) && /公司|集团|股份|有限|银行|证券|基金|控股/.test(name))
-  if (nodeNames.length > 0) return nodeNames.slice(0, 3)
-
-  return query ? [query] : []
-}
-
 type RouteDecision = 'graph' | 'clarify' | 'risk'
-type RightPanelMode = 'graph' | 'risk' | 'compliance' | 'community_graph'
+export type RightPanelMode = 'graph' | 'risk' | 'compliance' | 'transmission' | 'community_graph' | 'community_discovery'
 
 export interface AgentTraceEntry {
   agent: string
@@ -586,9 +610,22 @@ interface UploadedFileInfo {
   truncated: boolean
 }
 
+/** 后端 Full Evidence Subgraph 统计结构（SSE subgraph 事件 stats 字段）。 */
+export interface SubgraphStats {
+  nodeCount: number
+  edgeCount: number
+  nodeTypes: Record<string, number>
+  relationTypes: Record<string, number>
+  layers: Record<string, number>
+}
+
 interface AgentStore {
   messages: ChatMessage[]
   currentSubgraph: Subgraph | null
+  subgraphStats: SubgraphStats | null
+  expandedNodeIds: string[]
+  expandingNodeIds: string[]
+  revealedNodeIds: string[]
   rewriteResult: QueryRewriteResult | null
   alignmentFeatures: AlignmentFeature[]
   isLoading: boolean
@@ -613,6 +650,13 @@ interface AgentStore {
   riskEntityCommunityMap: EntityCommunityMap | null
   complianceScores: Record<string, number> | null
   complianceIndicators: ComplianceIndicator[] | null
+  riskTransmission: RiskTransmissionResult | null
+
+  // Standalone API state
+  communityDiscoveryData: CommunityDiscoveryStandaloneResponse | null
+  communityDiscoveryLoading: boolean
+  communityDiscoveryError: string | null
+  selectedCommunityId: number | null
 
   // Expanded community state (two-level zoom)
   expandedCommunityResult: ExpandedCommunityResult | null
@@ -642,11 +686,33 @@ interface AgentStore {
   clearHistory: () => void
   setError: (error: string | null) => void
   clearRoute: () => void
+  expandSubgraphNode: (nodeId: string) => Promise<void>
+  revealSubgraphNeighbors: (nodeId: string) => void
+  fetchCommunityDiscovery: (seedNames: string[], seedIds?: string[], maxHop?: number) => Promise<void>
+  fetchRiskPathsStandalone: (seedNames: string[], seedIds?: string[], maxHop?: number) => Promise<void>
 }
 
+// Try to restore last workspace state from localStorage (survives code-split module reload)
+function _loadPersistedState(): Partial<AgentStore> {
+  try {
+    const raw = localStorage.getItem('windeye.agentStore.lastWorkspace');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+const _persisted = _loadPersistedState();
+
 export const useAgentStore = create<AgentStore>((set, get) => ({
-  messages: [],
-  currentSubgraph: null,
+  messages: _persisted.messages || [],
+  currentSubgraph: _persisted.currentSubgraph || null,
+  subgraphStats: null,
+  expandedNodeIds: [],
+  expandingNodeIds: [],
+  revealedNodeIds: [],
   rewriteResult: null,
   alignmentFeatures: [],
   isLoading: false,
@@ -656,19 +722,25 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   pendingRecommendations: null,
   clarifyMessage: null,
   currentRoute: null,
-  activeRightPanel: 'graph',
+  activeRightPanel: (_persisted.activeRightPanel || 'graph') as RightPanelMode,
 
   resolvedEntities: [],
   evidenceChains: null,
   riskScores: null,
   governancePlan: null,
 
-  riskReport: null,
+  riskReport: _persisted.riskReport || null,
   riskStages: [],
   riskCommunity: null,
   riskEntityCommunityMap: null,
   complianceScores: null,
   complianceIndicators: null,
+  riskTransmission: _persisted.riskTransmission || null,
+
+  communityDiscoveryData: null,
+  communityDiscoveryLoading: false,
+  communityDiscoveryError: null,
+  selectedCommunityId: null,
 
   expandedCommunityResult: null,
   expandedCommunityId: null,
@@ -698,35 +770,95 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     if (get().isLoading) return
 
     const originalQuery = query
-    const ambiguousMention = !intentHint && confirmedEntities.length === 0 ? extractAmbiguousShortMention(query) : null
+    const ambiguousMention = confirmedEntities.length === 0 ? extractAmbiguousShortMention(query) : null
     if (ambiguousMention) {
-      const confirmedAlias = readConfirmedAlias(ambiguousMention)
-      if (confirmedAlias) {
-        query = query.replace(ambiguousMention, confirmedAlias)
+      // Always call backend entity search and show candidates — never auto-resolve,
+      // even if the user has previously confirmed an alias for this mention.
+      let remoteCandidates: EntityCandidate[] = []
+      try {
+        remoteCandidates = await searchEntityCandidates(ambiguousMention, 'COMPANY', 20)
+      } catch (err) {
+        console.warn('[agentStore] entity candidate search failed:', err)
       }
-      const resolved = resolveShortMentionFromCurrentGraph(ambiguousMention, get().currentSubgraph)
-      if (confirmedAlias) {
-        // The query has already been rewritten from the confirmed alias cache.
-      } else {
-        let remoteCandidates: EntityCandidate[] = []
+
+      // Fallback: if the primary entity resolver returns nothing, use the
+      // lightweight graph keyword search endpoint (GET /api/v1/graph/search).
+      if (remoteCandidates.length === 0) {
         try {
-          remoteCandidates = await searchEntityCandidates(ambiguousMention, 'COMPANY', 30)
+          const params = new URLSearchParams({
+            q: ambiguousMention,
+            layers: '1',
+            limit: '50',
+          })
+          const resp = await fetch(`/api/v1/graph/search?${params}`)
+          if (resp.ok) {
+            const data = await resp.json()
+            const matched = Array.isArray(data?.nodes) ? data.nodes : []
+            // Filter: only nodes whose name contains the query, skip raw IDs,
+            // exclude bank branches, prefer entities that start with the query.
+            const scored = matched
+              .filter((n: any) => {
+                const labels = n?.labels || []
+                const t = String(n?.type || labels[0] || '').toUpperCase()
+                if (t === 'EVENT' || t === 'SUB_EVENT') return false
+                const nm = getNodeDisplayName(n)
+                if (!nm || nm.length < 2) return false  // skip nameless / raw-ID nodes
+                if (/支行|分理处|储蓄所|营业部/.test(nm)) return false
+                if (!nm.includes(ambiguousMention)) return false  // must contain the query
+                return true
+              })
+              .map((n: any) => {
+                const name = getNodeDisplayName(n)
+                const degree = n?.degree ?? n?._degree ?? 0
+                return {
+                  raw: ambiguousMention,
+                  canonical_name: name,
+                  kg_node_id: String(n?.id || n?.properties?.id || ''),
+                  entity_type: (n?.labels?.[0] || 'COMPANY').toUpperCase(),
+                  labels: n?.labels || [],
+                  match_type: 'graph_keyword',
+                  match_score: 0.5,
+                  confidence: 0.7,
+                  reason: '图谱关键词匹配',
+                  properties: n?.properties || {},
+                  degree,
+                } as EntityCandidate
+              })
+            // Sort: name starts with query first, then by degree descending
+            scored.sort((a: EntityCandidate, b: EntityCandidate) => {
+              const aPrefix = (a.canonical_name || '').startsWith(ambiguousMention)
+              const bPrefix = (b.canonical_name || '').startsWith(ambiguousMention)
+              if (aPrefix !== bPrefix) return aPrefix ? -1 : 1
+              return (b.degree || 0) - (a.degree || 0)
+            })
+            remoteCandidates = scored.slice(0, 10)
+          }
         } catch (err) {
-          console.warn('[agentStore] entity candidate search failed:', err)
+          console.warn('[agentStore] graph fallback search failed:', err)
         }
-        const candidates = mergeEntityCandidates(ambiguousMention, remoteCandidates, resolved.candidates)
-        if (shouldAutoResolveCandidate(originalQuery, candidates)) {
-          query = query.replace(ambiguousMention, candidates[0].canonical_name)
-        } else if (candidates.length > 0) {
-          const userMsg: ChatMessage = {
-            id: `user_${Date.now()}`,
+      }
+
+      // Sort: name starts with query first, then by degree descending
+      const candidates = remoteCandidates
+        .filter((c) => c.entity_type?.toUpperCase() !== 'EVENT')
+        .sort((a, b) => {
+          const aPrefix = (a.canonical_name || '').startsWith(ambiguousMention)
+          const bPrefix = (b.canonical_name || '').startsWith(ambiguousMention)
+          if (aPrefix !== bPrefix) return aPrefix ? -1 : 1
+          return (b.degree || 0) - (a.degree || 0)
+        })
+        .slice(0, 10)
+
+      if (candidates.length > 0) {
+        const userMsg: ChatMessage = {
+            id: generateMessageId('user'),
             role: 'user',
             content: originalQuery,
             timestamp: Date.now(),
           }
           const assistantContent = buildCandidateConfirmAnswer(ambiguousMention, candidates)
           const assistantMsg: ChatMessage = {
-            id: `asst_${Date.now()}`,
+            id: generateMessageId('asst'),
             role: 'assistant',
             content: assistantContent,
             timestamp: Date.now(),
@@ -746,22 +878,19 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
             clarifyMessage: assistantContent,
           }))
           return
-        } else if (resolved.resolvedName) {
-          query = query.replace(ambiguousMention, resolved.resolvedName)
         }
-      }
 
-      if (!confirmedAlias && query === originalQuery && resolved.candidates.length > 1) {
+        // No backend candidates found — show clarifying message
         const userMsg: ChatMessage = {
-          id: `user_${Date.now()}`,
+          id: generateMessageId('user'),
           role: 'user',
           content: originalQuery,
           timestamp: Date.now(),
         }
         const assistantMsg: ChatMessage = {
-          id: `asst_${Date.now()}`,
+          id: generateMessageId('asst'),
           role: 'assistant',
-          content: buildClarifyAnswer(ambiguousMention, resolved.candidates),
+          content: buildClarifyAnswer(ambiguousMention),
           timestamp: Date.now(),
           isLoading: false,
         }
@@ -773,33 +902,6 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         }))
         return
       }
-    }
-
-    if (ambiguousMention && query === originalQuery && !get().currentSubgraph?.nodes?.length) {
-      // No local graph evidence is available yet. Let the backend resolver search
-      // the KG instead of blocking the user with a hard-coded clarification.
-    } else if (ambiguousMention && query === originalQuery) {
-      const userMsg: ChatMessage = {
-        id: `user_${Date.now()}`,
-        role: 'user',
-        content: originalQuery,
-        timestamp: Date.now(),
-      }
-      const assistantMsg: ChatMessage = {
-        id: `asst_${Date.now()}`,
-        role: 'assistant',
-        content: buildClarifyAnswer(ambiguousMention),
-        timestamp: Date.now(),
-        isLoading: false,
-      }
-      set((state) => ({
-        messages: [...state.messages, userMsg, assistantMsg],
-        currentRoute: 'graph',
-        activeRightPanel: 'graph',
-        clarifyMessage: assistantMsg.content,
-      }))
-      return
-    }
 
     // Auto-detect risk intent from query keywords when no explicit hint provided
     if (!intentHint) {
@@ -810,9 +912,25 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         '治理报告', '社区报告', '社区风险', '群体风险', '风险报告', '协同治理',
       ]
       const fileAnalysisKeywords = ['该文件', '上传文件', '文件中', '这个文件', '该文档', '上传文档', '这个文档']
+      // A bare company/institution name on the collaborative-governance page
+      // means "analyse this subject", not a generic graph lookup.
+      const trimmedQuery = query.trim()
+      const looksLikeBareEntityName = (
+        /^[\u4e00-\u9fa5A-Za-z0-9（）()·\-]{2,40}$/.test(trimmedQuery)
+        && !/你好|您好|谢谢|帮助|什么|哪些|查询|搜索|关系|介绍|是谁|怎么|如何/.test(trimmedQuery)
+      )
+      const entityOnlyRiskQuery = (
+        trimmedQuery.length <= 100
+        && (
+          /公司|集团|银行|证券|保险|基金|控股|股份|企业/.test(trimmedQuery)
+          || looksLikeBareEntityName
+        )
+        && !/[？?]|什么|哪些|查询|搜索|关系|介绍|是谁/.test(query)
+      )
       if (
         riskKeywords.some((kw) => query.includes(kw))
         || (get().uploadedFile && fileAnalysisKeywords.some((kw) => query.includes(kw)))
+        || entityOnlyRiskQuery
       ) {
         intentHint = 'risk_analysis'
       }
@@ -825,13 +943,13 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     set({ roundId: roundId + 1 })
 
     const userMsg: ChatMessage = {
-      id: `user_${Date.now()}`,
+      id: generateMessageId('user'),
       role: 'user',
       content: originalQuery,
       timestamp: Date.now(),
     }
 
-    const tempId = `asst_${Date.now()}`
+    const tempId = generateMessageId('asst')
 
     const assistantMsg: ChatMessage = {
       id: tempId,
@@ -856,12 +974,108 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       riskEntityCommunityMap: null,
       complianceScores: null,
       complianceIndicators: null,
+      riskTransmission: null,
       expandedCommunityResult: null,
       expandedCommunityId: null,
       selectedRiskPathId: null,
+      communityDiscoveryData: null,
+      communityDiscoveryLoading: false,
+      communityDiscoveryError: null,
+      selectedCommunityId: null,
+      currentSubgraph: null,
+      subgraphStats: null,
+      expandedNodeIds: [],
+      expandingNodeIds: [],
+      revealedNodeIds: [],
       currentRoute: expectsRiskReport ? 'risk' : 'graph',
-      activeRightPanel: expectsRiskReport ? 'risk' : 'graph',
     }))
+
+    // ── Graph update batching with debounce ──────────────────────
+    // Strategy: first onSubgraph flushes immediately (rAF) so the user sees
+    // the graph ASAP.  Subsequent updates (risk paths, community paths) are
+    // debounced 300 ms — a "train" of rapid-fire SSE events gets merged into
+    // a single state update, cutting G6 re-renders from 3-4 down to 1-2.
+    let pendingGraphUpdate: Partial<Subgraph> | null = null
+    let pendingGraphFrame: number | null = null
+    let graphDebounceTimer: ReturnType<typeof setTimeout> | null = null
+    let hasDoneFirstGraphFlush = false
+
+    const flushPendingGraphUpdate = () => {
+      if (pendingGraphFrame !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(pendingGraphFrame)
+      }
+      pendingGraphFrame = null
+      if (graphDebounceTimer !== null) {
+        clearTimeout(graphDebounceTimer)
+        graphDebounceTimer = null
+      }
+      const pending = pendingGraphUpdate
+      pendingGraphUpdate = null
+      if (!pending) return
+      set((state) => {
+        const current = state.currentSubgraph
+        if (!current && !pending.nodes) return {}
+        const nodeMap = new Map<string, any>(
+          (current?.nodes || []).map((node: any) => [String(node.id), node]),
+        )
+        for (const node of pending.nodes || []) nodeMap.set(String(node.id), node)
+        const edgeMap = new Map<string, any>()
+        const edgeKey = (edge: any) => String(
+          edge.id || `${edge.source}|${edge.target}|${edge.relation || ''}`,
+        )
+        for (const edge of current?.edges || []) edgeMap.set(edgeKey(edge), edge)
+        for (const edge of pending.edges || []) edgeMap.set(edgeKey(edge), edge)
+        const pathMap = new Map<string, any>()
+        for (const path of current?.paths || []) pathMap.set(String(path.pathId), path)
+        for (const path of pending.paths || []) pathMap.set(String(path.pathId), path)
+        return {
+          currentSubgraph: {
+            nodes: Array.from(nodeMap.values()),
+            edges: Array.from(edgeMap.values()),
+            paths: Array.from(pathMap.values()),
+          } as Subgraph,
+        }
+      })
+    }
+
+    /** Schedule a deferred flush, preferring rAF for the very first update
+     *  and a 300 ms debounce for all subsequent ones so rapid-fire SSE
+     *  events are merged into a single state change. */
+    const scheduleGraphFlush = () => {
+      if (graphDebounceTimer !== null) clearTimeout(graphDebounceTimer)
+      graphDebounceTimer = null
+      if (pendingGraphFrame !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(pendingGraphFrame)
+        pendingGraphFrame = null
+      }
+      if (!hasDoneFirstGraphFlush) {
+        pendingGraphFrame = requestAnimationFrame(flushPendingGraphUpdate)
+      } else {
+        graphDebounceTimer = setTimeout(flushPendingGraphUpdate, 300)
+      }
+    }
+
+    const queueGraphUpdate = (
+      update: Partial<Subgraph>,
+      flushNow: boolean | 'debounce' = false,
+    ) => {
+      pendingGraphUpdate = {
+        nodes: [...(pendingGraphUpdate?.nodes || []), ...(update.nodes || [])],
+        edges: [...(pendingGraphUpdate?.edges || []), ...(update.edges || [])],
+        paths: [...(pendingGraphUpdate?.paths || []), ...(update.paths || [])],
+      }
+      if (flushNow === true) {
+        // Immediate — onSubgraph first data, onStage transition, onDone/onError final
+        flushPendingGraphUpdate()
+        hasDoneFirstGraphFlush = true
+      } else if (flushNow === 'debounce') {
+        // Debounced — merge rapid-fire events (risk paths, expanded communities)
+        scheduleGraphFlush()
+      } else if (pendingGraphFrame === null) {
+        // Default rAF defer (backward compat)
+        pendingGraphFrame = requestAnimationFrame(flushPendingGraphUpdate)
+      }
+    }
 
     sendUnifiedStream(
       {
@@ -869,13 +1083,14 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         fileContent: uploadedFile?.text ?? null,
         sessionId,
         roundId: roundId + 1,
-        maxHop: 3,
+        maxHop: 5,
         intentHint: intentHint ?? null,
         confirmedEntities,
         workflow: workflow ?? null,
       },
       {
         onStage: (_stage, data) => {
+          flushPendingGraphUpdate()
           const stageName = data.data?.stage_name || ''
           const stageAction = data.data?.agent_action || ''
           const frontendStage = mapBackendStage(data.stage || _stage)
@@ -920,13 +1135,16 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
           if (invalid.length > 0) {
             console.warn('[agentStore] onSubgraph WARNING: nodes with invalid type after normalization:', invalid.map((n: any) => ({ id: n.id, title: n.title, type: n.type, entityType: n.entityType, entity_type: n.entity_type })))
           }
+          queueGraphUpdate(normalized as Subgraph, true)
           set((state) => ({
-            currentSubgraph: normalized as Subgraph,
+            subgraphStats: (graph as any).stats ?? null,
             riskStages: appendRiskProgress(
               state.riskStages,
               'retrieving',
               `证据子图完成：${normalized.nodes.length} 个节点、${normalized.edges.length} 条关系`,
             ),
+            // Auto-switch to graph panel when subgraph data first arrives
+            activeRightPanel: 'graph',
           }))
         },
 
@@ -958,33 +1176,27 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         onCandidateRiskPaths: (paths) => {
           const arr = Array.isArray(paths) ? paths : []
           console.log('[agentStore] onCandidateRiskPaths:', { count: arr.length, firstPath: arr[0] })
-          // Transform into SubgraphPath shape so buildG6Data highlights them
+          // Buffer paths for the final merge in onRiskPaths — avoid triggering
+          // a separate graph re-render here (reduces changeData calls from 3 to 2).
           const subgraphPaths = arr.map((p: any) => ({
             pathId: p.path_id || '',
             nodeIds: p.node_ids || [],
             edgeIds: p.edge_ids || [],
             score: p.confidence ?? 0.7,
           }))
-          set((state) => {
-            const currentPaths = state.currentSubgraph?.paths || []
-            const mergedPaths = [...currentPaths]
-            for (const sp of subgraphPaths) {
-              if (!mergedPaths.some((existing) => existing.pathId === sp.pathId)) {
-                mergedPaths.push(sp)
-              }
-            }
-            console.log('[agentStore] onCandidateRiskPaths: merged subgraph.paths count =', mergedPaths.length)
-            return {
-              currentSubgraph: state.currentSubgraph
-                ? { ...state.currentSubgraph, paths: mergedPaths }
-                : null,
-              riskStages: appendRiskProgress(state.riskStages, 'analyzing', `候选风险路径完成：${arr.length} 条`),
-            }
-          })
+          pendingGraphUpdate = {
+            nodes: pendingGraphUpdate?.nodes || [],
+            edges: pendingGraphUpdate?.edges || [],
+            paths: [...(pendingGraphUpdate?.paths || []), ...subgraphPaths],
+          }
+          set((state) => ({
+            riskStages: appendRiskProgress(state.riskStages, 'analyzing', `候选风险路径完成：${arr.length} 条`),
+          }))
         },
 
         onRiskPaths: (paths) => {
-          // The SSE event now sends { candidate_paths, interpreted_paths, merged_paths }
+          // The SSE event now sends { candidate_paths, interpreted_paths, merged_paths,
+          //   transmission_nodes, transmission_edges, transmission_rounds, transmission_summary }
           const data: any = paths
           const interpretedArr: any[] = Array.isArray(data?.interpreted_paths)
             ? data.interpreted_paths
@@ -992,8 +1204,18 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
           const mergedArr: any[] = Array.isArray(data?.merged_paths)
             ? data.merged_paths
             : interpretedArr
+          const transmissionNodes = normalizeSubgraphNodes(
+            Array.isArray(data?.transmission_nodes) ? data.transmission_nodes : [],
+          )
+          const transmissionEdges = normalizeSubgraphEdges(
+            Array.isArray(data?.transmission_edges) ? data.transmission_edges : [],
+          )
+          const transmissionRounds: any[] = Array.isArray(data?.transmission_rounds)
+            ? data.transmission_rounds
+            : []
+          const transmissionSummary = data?.transmission_summary || {}
 
-          // Store raw paths in riskReport for the text-based report panel
+          // Store raw paths in riskReport for the text-based report panel.
           set((state) => ({
             riskReport: mergeRiskReport(state.riskReport, {
               risk_paths: interpretedArr,
@@ -1001,29 +1223,58 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
             riskStages: appendRiskProgress(state.riskStages, 'analyzing', `风险传导路径完成：${interpretedArr.length} 条`),
           }))
 
+          // Populate riskTransmission so the RiskTransmissionPanel shows SSE data
+          // directly, without requiring a separate REST call.
+          if (transmissionNodes.length > 0 || interpretedArr.length > 0) {
+            set((state) => ({
+              riskTransmission: {
+                algorithm: data?.algorithm || 'DyCreditTransmission',
+                paths: interpretedArr.map((p: any) => ({
+                  path_id: p.path_id || '',
+                  risk_level: p.risk_level || 'medium',
+                  affected_entities: p.affected_entities || [],
+                  node_ids: p.node_ids || [],
+                  edge_ids: p.edge_ids || [],
+                  path_description: p.path_description || p.description || '',
+                  path_text: p.path_text || '',
+                  confidence: p.confidence ?? p.score ?? 0,
+                  transmission_round: p.transmission_round,
+                  activated: p.activated,
+                })),
+                nodes: transmissionNodes,
+                edges: transmissionEdges,
+                rounds: transmissionRounds.map((r: any) => ({
+                  round: r.round,
+                  seedEntityCount: r.seedEntityCount ?? r.seedEntityCount ?? 0,
+                  newRiskEntityCount: r.newRiskEntityCount ?? 0,
+                  tripleCount: r.tripleCount ?? 0,
+                })),
+                summary: {
+                  roundCount: transmissionSummary.roundCount ?? transmissionRounds.length,
+                  pathCount: transmissionSummary.pathCount ?? interpretedArr.length,
+                  activatedEntityCount: transmissionSummary.activatedEntityCount ?? 0,
+                  truncated: transmissionSummary.truncated ?? false,
+                },
+                warnings: Array.isArray(data?.warnings) ? data.warnings : [],
+              } as any,
+            }))
+          }
+
           // Also merge into currentSubgraph.paths so the graph view can highlight them
-          if (mergedArr.length === 0) return
+          if (mergedArr.length === 0 && transmissionNodes.length === 0) return
           const subgraphPaths = mergedArr.map((p: any) => ({
             pathId: p.path_id || '',
             nodeIds: p.node_ids || [],
             edgeIds: p.edge_ids || [],
             score: p.confidence ?? 0.7,
           }))
-          set((state) => {
-            const currentPaths = state.currentSubgraph?.paths || []
-            const newPaths = [...currentPaths]
-            for (const sp of subgraphPaths) {
-              if (!newPaths.some((existing) => existing.pathId === sp.pathId)) {
-                newPaths.push(sp)
-              }
-            }
-            console.log('[agentStore] onRiskPaths: merged into subgraph.paths, count =', newPaths.length)
-            return {
-              currentSubgraph: state.currentSubgraph
-                ? { ...state.currentSubgraph, paths: newPaths }
-                : null,
-            }
-          })
+          // Debounced flush — merges with any trailing events (e.g. onDone)
+          // that arrive within 300 ms, cutting G6 re-renders from 3-4 to 1-2.
+          queueGraphUpdate({
+            nodes: transmissionNodes,
+            edges: transmissionEdges,
+            paths: subgraphPaths,
+          }, 'debounce')
         },
 
         onAnomalyFindings: (anomalies) => {
@@ -1033,34 +1284,6 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
               anomaly_findings: anomalyList,
             } as any),
             riskStages: appendRiskProgress(state.riskStages, 'analyzing', `异常关系识别完成：${anomalyList.length} 条`),
-          }))
-        },
-
-        onCompliance: (matches) => {
-          const complianceMatches = Array.isArray(matches) ? matches : (matches as any)?.matches ?? []
-          set((state) => ({
-            riskReport: mergeRiskReport(state.riskReport, {
-              compliance_matches: complianceMatches,
-            } as any),
-            riskStages: appendRiskProgress(state.riskStages, 'compliance', `合规匹配完成：${complianceMatches.length} 条`),
-          }))
-        },
-
-        onComplianceScores: (scores) => {
-          const scoreMap = scores as Record<string, number>
-          console.log('[agentStore] onComplianceScores keys=%d', Object.keys(scoreMap || {}).length)
-          set((state) => ({
-            complianceScores: scoreMap,
-            riskStages: appendRiskProgress(state.riskStages, 'compliance', '合规指标评分完成'),
-          }))
-        },
-
-        onComplianceIndicators: (data) => {
-          const indicators = (data as any)?.indicators || data || []
-          console.log('[agentStore] onComplianceIndicators count=%d', Array.isArray(indicators) ? indicators.length : 0)
-          set((state) => ({
-            complianceIndicators: Array.isArray(indicators) ? indicators : [],
-            riskStages: appendRiskProgress(state.riskStages, 'compliance', '合规指标体系完成'),
           }))
         },
 
@@ -1100,6 +1323,54 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
               'community',
               `扩展社区发现完成：${result.communities?.length || 0} 个社区，${result.communityGraph?.nodes?.length || 0} 个社区节点`,
             ),
+            // 同步填充 communityDiscoveryData，使"风险群体发现"面板也展示 SSE 流水线数据
+            communityDiscoveryData: {
+              success: true,
+              apiVersion: 'v1',
+              traceId: '',
+              elapsedMs: 0,
+              selectedMethod: result.selectedMethod || 'auto',
+              fallbackReason: result.fallbackReason || null,
+              seedNodes: (result.seedNodes || []).map((s: any) => ({
+                id: String(s.id || ''),
+                name: String(s.name || ''),
+                type: String(s.type || 'COMPANY'),
+                label: String(s.name || s.type || ''),
+              })),
+              candidateSeeds: [],
+              selectedSeedIds: [],
+              seedSelection: { mode: 'user', topK: 0, selectedCount: 0 },
+              summary: {
+                seedNodeCount: result.seedNodes?.length || 0,
+                nodeCount: state.currentSubgraph?.nodes?.length || 0,
+                edgeCount: state.currentSubgraph?.edges?.length || 0,
+                communityCount: result.communities?.length || 0,
+                seedCommunityId: result.seedCommunityId ?? null,
+              },
+              warnings: [],
+              entityResolution: {},
+              connectedSubgraph: {
+                nodeCount: state.currentSubgraph?.nodes?.length || 0,
+                edgeCount: state.currentSubgraph?.edges?.length || 0,
+                nodes: (state.currentSubgraph?.nodes || []) as any[],
+                edges: (state.currentSubgraph?.edges || []) as any[],
+              },
+              communities: (result.communities || []).map((c: any) => ({
+                communityId: c.community_id ?? c.communityId ?? c.id ?? 0,
+                size: c.size ?? 0,
+                density: c.density ?? 0,
+                internalEdges: c.internal_edges ?? c.internalEdges ?? 0,
+                labelDistribution: c.label_distribution ?? c.labelDistribution ?? {},
+                dominantLayer: c.dominant_layer ?? c.dominantLayer ?? 'Subject',
+                members: (c.members || []).map((m: any) => ({ ...m, id: m.id ?? '', name: m.name ?? '' })),
+                coreNodes: (c.core_nodes || c.coreNodes || []).map((m: any) => ({ ...m, id: m.id ?? '', name: m.name ?? '' })),
+                bridgeNodes: (c.bridge_nodes || c.bridgeNodes || []).map((m: any) => ({ ...m, id: m.id ?? '', name: m.name ?? '' })),
+                topEntities: (c.top_entities || c.topEntities || c.core_nodes || c.coreNodes || []).map((m: any) => ({ ...m, id: m.id ?? '', name: m.name ?? '' })),
+                memberIds: c.member_ids ?? c.memberIds ?? [],
+              })),
+              entityCommunityMap: result.entityCommunityMap as any,
+              communityGraph: result.communityGraph as any,
+            } as any,
           }))
         },
 
@@ -1136,54 +1407,35 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
             activeRightPanel: 'risk',
           }))
 
-          const snapshot = get()
-          const seedNames = pickCommunityReportSeedNames(
-            query,
-            snapshot.resolvedEntities,
-            snapshot.currentSubgraph,
-          )
-          if (seedNames.length > 0) {
+          const analysisId = structuredBaseReport.analysis_id
+          if (analysisId) {
             set((state) => ({
-              riskStages: appendRiskProgress(state.riskStages, 'reporting', '正在生成在线社区报告...'),
+              riskStages: appendRiskProgress(state.riskStages, 'reporting', '正在导出分析报告...'),
             }))
-            void generateComplianceCommunityReport({
-              query,
-              seedNames,
-              maxHop: 2,
-              maxPathLength: 4,
-              exportFormats: ['docx'],
-              responseMode: 'full',
-              reportOptions: {
-                includeDownloadUrl: true,
-                includeServerPath: false,
-              },
-            }).then((communityReport) => {
+            void exportAnalysisReport(analysisId).then((exportedReport) => {
               set((state) => ({
-                riskReport: mergeRiskReport(state.riskReport, communityReport as RiskReport),
-                governancePlan: (communityReport as any).governance_plan ?? state.governancePlan,
-                complianceIndicators: Array.isArray((communityReport as any).compliance_indicator_details)
-                  ? (communityReport as any).compliance_indicator_details
-                  : state.complianceIndicators,
-                riskStages: appendRiskProgress(state.riskStages, 'reporting', '在线社区报告替换完成'),
+                riskReport: mergeRiskReport(state.riskReport, exportedReport as RiskReport),
+                riskStages: appendRiskProgress(state.riskStages, 'reporting', 'Word 报告导出完成'),
                 messages: state.messages.map((m) =>
                   m.id === tempId
                     ? {
                         ...m,
-                        content: buildReportAnswer(mergeRiskReport(state.riskReport, communityReport as RiskReport)),
+                        content: buildReportAnswer(mergeRiskReport(state.riskReport, exportedReport as RiskReport)),
                       }
                     : m
                 ),
               }))
             }).catch((err) => {
-              console.warn('[agentStore] generateComplianceCommunityReport failed:', err)
+              console.warn('[agentStore] exportAnalysisReport failed:', err)
               set((state) => ({
-                riskStages: appendRiskProgress(state.riskStages, 'reporting', '在线社区报告生成失败，已保留原报告'),
+                riskStages: appendRiskProgress(state.riskStages, 'reporting', 'Word 报告导出失败，已保留分析结果'),
               }))
             })
           }
         },
 
         onDone: (data) => {
+          flushPendingGraphUpdate()
           const finalIntent = data?.intent_type || expectedIntent
           const isRisk = finalIntent === 'risk_analysis'
           set((state) => ({
@@ -1192,7 +1444,6 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
               ? appendRiskProgress(state.riskStages, 'reporting', '协同治理分析完成')
               : state.riskStages,
             currentRoute: isRisk ? 'risk' : 'graph',
-            activeRightPanel: isRisk ? 'risk' : 'graph',
             messages: state.messages.map((m) =>
               m.id === tempId
                 ? {
@@ -1209,6 +1460,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         },
 
         onError: (msg) => {
+          flushPendingGraphUpdate()
           set((state) => ({
             isLoading: false,
             error: msg,
@@ -1221,45 +1473,26 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     )
   },
 
+
   confirmEntityCandidate: async (alias: string, candidate: EntityCandidate, originalQuery: string) => {
     if (get().isLoading) return
     const canonicalName = candidate.canonical_name
     if (!alias || !canonicalName) return
 
-    try {
-      await saveEntityAlias(alias, candidate)
-      writeConfirmedAlias(alias, candidate)
-      const rewrittenQuery = buildConfirmedEntityRiskQuery(alias, candidate, originalQuery)
-      const confirmMsg: ChatMessage = {
-        id: `asst_${Date.now()}`,
-        role: 'assistant',
-        content: `已确认“${alias}”指代“${canonicalName}”，并已保存为别名。正在继续做风险传导、群体发现和社区报告。`,
-        timestamp: Date.now(),
-        isLoading: false,
-      }
-      set((state) => ({
-        messages: [...state.messages, confirmMsg],
-        clarifyMessage: null,
-      }))
-      await get().sendUnifiedMessage(rewrittenQuery, 'risk_analysis', [candidate], 'entity_risk_full')
-    } catch (err: any) {
-      const msg = err?.message || '实体别名保存失败'
-      set((state) => ({
-        error: msg,
-        messages: [
-          ...state.messages,
-          {
-            id: `asst_${Date.now()}`,
-            role: 'assistant',
-            content: `保存别名失败：${msg}`,
-            timestamp: Date.now(),
-            isLoading: false,
-          },
-        ],
-      }))
+    const rewrittenQuery = buildConfirmedEntityRiskQuery(alias, candidate, originalQuery)
+    const confirmMsg: ChatMessage = {
+      id: generateMessageId('asst'),
+      role: 'assistant',
+      content: `已确认 ${alias} 指代 ${canonicalName}，正在分析风险传导、群体发现和社区报告。`,
+      timestamp: Date.now(),
+      isLoading: false,
     }
+    set((state) => ({
+      messages: [...state.messages, confirmMsg],
+      clarifyMessage: null,
+    }))
+    await get().sendUnifiedMessage(rewrittenQuery, 'risk_analysis', [candidate], 'entity_risk_full')
   },
-
   retryRiskQuery: async () => {
     const { lastRiskQuery } = get()
     if (lastRiskQuery) {
@@ -1267,10 +1500,93 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     }
   },
 
+  fetchCommunityDiscovery: async (seedNames: string[], seedIds: string[] = [], maxHop: number = 3) => {
+    set({ communityDiscoveryLoading: true, communityDiscoveryError: null })
+    try {
+      const resp = await fetchCommunityDiscovery({
+        seedNames,
+        seedIds,
+        maxHop,
+        responseMode: 'full',
+        includeCommunityGraph: true,
+        includeRawSubgraph: true,
+      })
+      set({
+        communityDiscoveryData: resp,
+        communityDiscoveryLoading: false,
+        selectedCommunityId: resp.summary?.seedCommunityId ?? null,
+        activeRightPanel: 'community_discovery',
+      })
+    } catch (err: any) {
+      set({
+        communityDiscoveryLoading: false,
+        communityDiscoveryError: err?.message || '社区发现请求失败',
+      })
+    }
+  },
+
+  fetchRiskPathsStandalone: async (seedNames: string[], seedIds: string[] = [], maxHop: number = 3) => {
+    set({ isLoading: true })
+    try {
+      const resp = await fetchRiskPaths({
+        seedNames,
+        seedIds,
+        maxHop,
+        responseMode: 'full',
+        includeCommunityDiscovery: false,
+        includeNodePath: true,
+        riskPathLimit: 20,
+        minRiskScore: 50,
+      })
+      if (resp.riskTransmission) {
+        set({
+          isLoading: false,
+          riskTransmission: resp.riskTransmission,
+          activeRightPanel: 'transmission',
+        })
+      } else {
+        set({
+          isLoading: false,
+          riskTransmission: {
+            algorithm: 'risk_path_enumeration',
+            paths: (resp.riskPaths || []).map((p) => ({
+              path_id: p.pathId,
+              risk_level: p.riskLevel,
+              affected_entities: p.affectedEntities || [],
+              node_ids: p.nodeIds,
+              edge_ids: p.edgeIds,
+              path_description: p.pathDescription || '',
+              confidence: p.confidence || p.score || 0,
+            })),
+            nodes: resp.subgraphNodes || [],
+            edges: resp.subgraphEdges || [],
+            rounds: [],
+            summary: {
+              roundCount: 1,
+              pathCount: resp.summary?.riskPathCount || 0,
+              activatedEntityCount: resp.summary?.nodeCount || 0,
+            },
+            warnings: resp.warnings || [],
+          } as RiskTransmissionResult,
+          activeRightPanel: 'transmission',
+        })
+      }
+    } catch (err: any) {
+      set({
+        isLoading: false,
+        error: err?.message || '风险路径分析请求失败',
+      })
+    }
+  },
+
   clearHistory: () => {
     set({
       messages: [],
       currentSubgraph: null,
+      subgraphStats: null,
+      expandedNodeIds: [],
+      expandingNodeIds: [],
+      revealedNodeIds: [],
       rewriteResult: null,
       alignmentFeatures: [],
       roundId: 0,
@@ -1285,9 +1601,14 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       riskEntityCommunityMap: null,
       complianceScores: null,
       complianceIndicators: null,
+      riskTransmission: null,
       expandedCommunityResult: null,
       expandedCommunityId: null,
       selectedRiskPathId: null,
+        communityDiscoveryData: null,
+        communityDiscoveryLoading: false,
+        communityDiscoveryError: null,
+        selectedCommunityId: null,
       activeRightPanel: 'graph',
       resolvedEntities: [],
       evidenceChains: null,
@@ -1333,5 +1654,98 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   setError: (error: string | null) => set({ error }),
 
-  clearRoute: () => set({ currentRoute: null, currentSubgraph: null }),
+  clearRoute: () => set({ currentRoute: null, currentSubgraph: null, subgraphStats: null, expandedNodeIds: [], expandingNodeIds: [], revealedNodeIds: [] }),
+
+  expandSubgraphNode: async (nodeId: string) => {
+    const { expandedNodeIds, expandingNodeIds } = get()
+    if (expandingNodeIds.includes(nodeId)) return
+    if (expandedNodeIds.includes(nodeId)) {
+      message.info('该节点已展开')
+      return
+    }
+
+    set({ expandingNodeIds: [...expandingNodeIds, nodeId] })
+    try {
+      const res = await expandGraphNode(nodeId, { depth: 1, limit: 300 })
+      const newNodes = normalizeSubgraphNodes(res?.nodes || [])
+      const newEdges = normalizeSubgraphEdges(res?.edges || [])
+
+      // 本次展开揭示的邻居节点（排除中心节点），用于突破跳数过滤
+      const revealed = newNodes
+        .filter((n: any) => String(n.id) !== String(nodeId))
+        .map((n: any) => String(n.id))
+
+      set((state) => {
+        const base = state.currentSubgraph
+        const nodeMap = new Map<string, any>(
+          (base?.nodes || []).map((node: any) => [String(node.id), node]),
+        )
+        for (const node of newNodes) nodeMap.set(String(node.id), node)
+
+        const edgeKey = (edge: any) => String(
+          edge.id || `${edge.source}|${edge.target}|${edge.relation || ''}`,
+        )
+        const edgeMap = new Map<string, any>()
+        for (const edge of base?.edges || []) edgeMap.set(edgeKey(edge), edge)
+        for (const edge of newEdges) edgeMap.set(edgeKey(edge), edge)
+
+        return {
+          currentSubgraph: {
+            nodes: Array.from(nodeMap.values()),
+            edges: Array.from(edgeMap.values()),
+            paths: base?.paths || [],
+          } as Subgraph,
+          revealedNodeIds: Array.from(new Set([...state.revealedNodeIds, ...revealed])),
+        }
+      })
+
+      set((state) => ({
+        expandedNodeIds: Array.from(new Set([...state.expandedNodeIds, nodeId])),
+        expandingNodeIds: state.expandingNodeIds.filter((id) => id !== nodeId),
+      }))
+    } catch (err: any) {
+      set((state) => ({
+        expandingNodeIds: state.expandingNodeIds.filter((id) => id !== nodeId),
+      }))
+      message.error(err?.message || '节点展开失败')
+    }
+  },
+
+  // 双击 Reveal：优先从已加载的 currentSubgraph 揭示一跳邻居（不发请求）；
+  // 仅当图中已无该节点邻居（hub 截断 / 图外）时才回退到后端 expand。
+  revealSubgraphNeighbors: (nodeId: string) => {
+    const { currentSubgraph, revealedNodeIds } = get()
+    if (!currentSubgraph) return
+    const neighbors = currentSubgraph.edges
+      .filter((e) => String(e.source) === nodeId || String(e.target) === nodeId)
+      .map((e) => (String(e.source) === nodeId ? String(e.target) : String(e.source)))
+    if (neighbors.length === 0) {
+      get().expandSubgraphNode(nodeId)
+      return
+    }
+    set({ revealedNodeIds: Array.from(new Set([...revealedNodeIds, ...neighbors])) })
+  },
 }))
+
+// Persist key workspace state to localStorage — debounced, skips while loading
+let _persistTimer: ReturnType<typeof setTimeout> | null = null;
+useAgentStore.subscribe((state) => {
+  // Never save while a request is in flight (riskReport etc. may be temporarily null)
+  if (state.isLoading) return;
+  // Debounce: wait 2s after last change before persisting
+  if (_persistTimer) clearTimeout(_persistTimer);
+  _persistTimer = setTimeout(() => {
+    _persistTimer = null;
+    try {
+      const slim: Record<string, any> = {};
+      if (state.messages?.length) slim.messages = state.messages.slice(-30);
+      if (state.currentSubgraph) slim.currentSubgraph = state.currentSubgraph;
+      if (state.riskReport) slim.riskReport = state.riskReport;
+      if (state.riskTransmission) slim.riskTransmission = state.riskTransmission;
+      if (state.communityDiscoveryData) slim.communityDiscoveryData = state.communityDiscoveryData;
+      slim.activeRightPanel = state.activeRightPanel;
+      slim.lastRiskQuery = state.lastRiskQuery;
+      localStorage.setItem('windeye.agentStore.lastWorkspace', JSON.stringify(slim));
+    } catch {}
+  }, 2000);
+})

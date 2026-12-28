@@ -960,6 +960,60 @@ class TestSearchAllNewIntegration:
         assert s["edgeCount"] == 3
         assert s["tripleCount"] == 3
 
+    def test_high_degree_seed_keeps_selected_neighbors_as_next_frontier(
+        self, test_client, monkeypatch,
+    ):
+        """A pruned seed still enters hop 2 through its retained neighbours."""
+        from api import graph_routes
+
+        center = _make_company("A", "node-A")
+        middle = _make_company("B", "node-B")
+        tail = _make_company("C", "node-C")
+        edges = [
+            _make_rel(center, middle, "INVEST"),
+            _make_rel(middle, tail, "INVEST"),
+        ]
+        _setup_search_all_mock(
+            self.client._mock_db,
+            [center, middle, tail],
+            edges,
+        )
+
+        def fake_degrees(_db, node_ids):
+            return {
+                node_id: (250 if node_id == center.element_id else 1)
+                for node_id in node_ids
+            }
+
+        monkeypatch.setattr(
+            graph_routes,
+            "get_node_degrees_for_client",
+            fake_degrees,
+        )
+
+        resp = self.client.post(
+            "/api/v1/graph/search-all",
+            json={
+                "query": "A",
+                "depth": 2,
+                "nodeLimit": 1000,
+                "edgeLimit": 1000,
+                "relationWhitelist": ["*"],
+                "prunePolicy": "degree_aware",
+                "maxExpandDegree": 200,
+            },
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert {node["id"] for node in body["nodes"]} >= {
+            center.element_id,
+            middle.element_id,
+            tail.element_id,
+        }
+        assert body["summary"]["frontierCountsByHop"]["1"] == 1
+        assert body["summary"]["actualDepth"] == 2
+
     def test_search_all_depth_4_chain(self, test_client):
         """Search for A in a 4-hop chain A-B-C-D-E."""
         labels_seq = ["COMPANY", "PERSON", "EVENT", "COMPANY", "PERSON"]

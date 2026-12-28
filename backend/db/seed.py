@@ -67,18 +67,9 @@ ROLE_PERMISSION_MAP = {
         # Admin has ALL permissions
         p[0] for p in PERMISSIONS
     ],
-    "analyst": [
-        "graph:search:view", "graph:search:export", "graph:expand:view",
-        "governance:report:create", "governance:report:export",
-        "data:upload", "pipeline:manage",
-    ],
-    "auditor": [
-        "admin:user:view", "admin:role:view",
-        "graph:search:view", "graph:expand:view",
-        "audit:operation-log:view", "audit:api-log:view",
-    ],
-    "readonly": [
-        "graph:search:view", "graph:expand:view",
+    "user": [
+        # 普通用户同样拥有全部权限
+        p[0] for p in PERMISSIONS
     ],
 }
 
@@ -102,9 +93,7 @@ async def seed():
     async with client._session_factory() as session:
         for code, name, desc, sort in [
             ("admin", "管理员", "全部系统权限", 1),
-            ("analyst", "分析师", "可查询图谱、运行分析、导出报告、上传数据", 2),
-            ("auditor", "审核员", "只读访问全部数据，可查看操作日志和API日志", 3),
-            ("readonly", "只读用户", "只读访问图谱查询和报告查看", 4),
+            ("user", "普通用户", "全部系统权限，可使用所有功能", 2),
         ]:
             result = await session.execute(
                 select(SysRole).where(SysRole.role_code == code)
@@ -149,22 +138,32 @@ async def seed():
         await session.commit()
     logger.info(f"Seeded {len(perm_map)} permissions.")
 
-    # 4. Seed role-permission mappings
+    # 4. Seed role-permission mappings (re-fetch in a fresh session)
     logger.info("Seeding role-permission mappings...")
     async with client._session_factory() as session:
-        # Flush role and perm objects to get their IDs
-        for code, role in roles_map.items():
-            await session.refresh(role)
-        for code, perm in perm_map.items():
-            await session.refresh(perm)
+        # Re-fetch roles and perms in this session (objects from previous
+        # sessions are detached and cannot be refreshed).
+        fresh_roles: dict[str, SysRole] = {}
+        for code in roles_map:
+            result = await session.execute(
+                select(SysRole).where(SysRole.role_code == code)
+            )
+            fresh_roles[code] = result.scalar_one()
+
+        fresh_perms: dict[str, SysPermission] = {}
+        for code in perm_map:
+            result = await session.execute(
+                select(SysPermission).where(SysPermission.perm_code == code)
+            )
+            fresh_perms[code] = result.scalar_one()
 
         # Delete existing mappings for clean state
         await session.execute(text("DELETE FROM sys_role_permission"))
 
         for role_code, perm_codes in ROLE_PERMISSION_MAP.items():
-            role = roles_map[role_code]
+            role = fresh_roles[role_code]
             for perm_code in perm_codes:
-                perm = perm_map.get(perm_code)
+                perm = fresh_perms.get(perm_code)
                 if perm:
                     rp = SysRolePermission(role_id=role.id, permission_id=perm.id)
                     session.add(rp)
@@ -179,6 +178,12 @@ async def seed():
         )
         admin = result.scalar_one_or_none()
         if admin is None:
+            # Re-fetch admin role in this session
+            admin_role_result = await session.execute(
+                select(SysRole).where(SysRole.role_code == "admin")
+            )
+            admin_role = admin_role_result.scalar_one()
+
             admin = SysUser(
                 username="admin",
                 password_hash=hash_password("admin"),
@@ -186,15 +191,12 @@ async def seed():
                 email="admin@windeye.local",
                 department="技术部",
                 status=1,
-                password_updated_at=datetime.utcnow(),
+                password_updated_at=datetime.now(tz=datetime.timezone.utc).replace(tzinfo=None),
             )
             session.add(admin)
             await session.flush()
             await session.refresh(admin)
 
-            # Assign admin role
-            admin_role = roles_map["admin"]
-            await session.refresh(admin_role)
             user_role = SysUserRole(user_id=admin.id, role_id=admin_role.id)
             session.add(user_role)
             await session.commit()
@@ -202,8 +204,10 @@ async def seed():
         else:
             logger.info("Admin user already exists — skipped.")
             # Ensure admin role is assigned
-            admin_role = roles_map["admin"]
-            await session.refresh(admin_role)
+            admin_role_result = await session.execute(
+                select(SysRole).where(SysRole.role_code == "admin")
+            )
+            admin_role = admin_role_result.scalar_one()
             result = await session.execute(
                 select(SysUserRole).where(
                     SysUserRole.user_id == admin.id,

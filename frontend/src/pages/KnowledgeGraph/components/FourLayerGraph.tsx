@@ -16,7 +16,6 @@ import type {
   KGNode,
 } from '@/types/knowledgeGraph';
 import { truncateLabel } from '@/utils/knowledgeGraph';
-import { computeAdaptiveLayout } from '../utils/layouts';
 import {
   LAYER_COLORS_WITH_UNKNOWN,
   NODE_SIZE_BY_LAYER,
@@ -24,8 +23,6 @@ import {
   EDGE_STATE_COLORS,
   PERF_THRESHOLDS,
   HUB_NODE_STYLE,
-  FREE_FORCE_CONFIG,
-  NEO4J_FORCE_CONFIG,
 } from '../config/visualTheme';
 
 export interface FourLayerGraphHandle {
@@ -154,7 +151,8 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
     const viewportRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const graphRef = useRef<any>(null);
-    const [containerWidth, setContainerWidth] = useState(960);
+    const [containerWidth, setContainerWidth] = useState(1200);
+    const [containerHeight, setContainerHeight] = useState(600);
 
     // ── hover 状态全部使用 ref，避免触发 React 重渲染 ──
     const hoveredNodeIdRef = useRef<string | null>(null);
@@ -173,39 +171,28 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
     useEffect(() => {
       const viewport = viewportRef.current;
       if (!viewport) return undefined;
-      const updateWidth = () => setContainerWidth(Math.max(720, viewport.clientWidth));
-      updateWidth();
-      const observer = new ResizeObserver(updateWidth);
+      const updateSize = () => {
+        setContainerWidth(Math.max(720, viewport.clientWidth));
+        setContainerHeight(Math.max(480, viewport.clientHeight));
+      };
+      updateSize();
+      const observer = new ResizeObserver(updateSize);
       observer.observe(viewport);
       return () => observer.disconnect();
     }, []);
 
-    const canvasHeight = layoutMode === 'community'
-      ? 820
-      : layoutMode === 'semantic-force'
-        ? Math.max(720, Math.min(1180, 520 + Math.ceil(nodes.length / 45) * 22))
-        : 720;
-    const layout = useMemo(() => computeAdaptiveLayout({
-      mode: layoutMode,
-      nodes,
-      edges,
-      width: containerWidth,
-      height: canvasHeight,
-      centerNodeId,
-      pathNodeIds,
-    }), [layoutMode, nodes, edges, containerWidth, canvasHeight, centerNodeId, pathNodeIds]);
-
     // ── 计算 G6 渲染数据（不依赖 highlightedLayer，hover 通过 stateStyles 实现） ──
+    // 不再预计算 x/y，交由 G6 内置布局引擎（force / dagre / circular / concentric）
     const graphData = useMemo(() => {
-      const nodeMap = new Map(layout.nodes.map(node => [node.id, node]));
+      const nodeMap = new Map(nodes.map(node => [node.id, node]));
       const pathPairs = new Set<string>();
-      for (let index = 0; index < layout.pathNodeIds.length - 1; index += 1) {
-        const left = layout.pathNodeIds[index];
-        const right = layout.pathNodeIds[index + 1];
+      for (let index = 0; index < (pathNodeIds || []).length - 1; index += 1) {
+        const left = (pathNodeIds || [])[index];
+        const right = (pathNodeIds || [])[index + 1];
         pathPairs.add(`${left}|${right}`);
         pathPairs.add(`${right}|${left}`);
       }
-      const g6Nodes = layout.nodes.map((node) => {
+      const g6Nodes = nodes.map((node) => {
         const theme = LAYER_COLORS_WITH_UNKNOWN[node.layer];
         const isCenter = node.isCenter || node.id === centerNodeId;
         const highRisk = isHighRiskNode(node);
@@ -220,7 +207,7 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
         const nodeShape = 'circle';
         const filterHighlighted = highlightedNodeIds.has(node.id);
         const selected = selectedNodeId === node.id;
-        const totalNodes = layout.nodes.length;
+        const totalNodes = nodes.length;
         const showLabel = !hideLabels && (
           node.isCenter
           || node.isMatched
@@ -343,11 +330,11 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
         });
 
       // 构建邻居索引（用于 hover 高亮）
-      neighborIndexRef.current = buildNeighborIndex(layout.nodes, edges);
+      neighborIndexRef.current = buildNeighborIndex(nodes, edges);
 
       return { nodes: g6Nodes, edges: g6Edges };
     }, [
-      layout,
+      nodes,
       edges,
       layoutMode,
       highlightedNodeIds,
@@ -508,8 +495,6 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
     // ── G6 初始化（仅一次） ──
     useEffect(() => {
       if (!containerRef.current || graphRef.current || nodes.length === 0) return undefined;
-      const isForceLayout = layoutMode === 'free-force' || layoutMode === 'neo4j-force';
-
       const tooltip = new G6.Tooltip({
         itemTypes: ['node', 'edge'],
         offsetX: 12,
@@ -539,16 +524,26 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
       });
 
       try {
+        // ── G6 内置布局配置（与 knowledge-qa 页面一致） ──
+        const g6LayoutConfig: Record<string, any> = {
+          force:         { type: 'force',  preventOverlap: true,  nodeSize: 40, nodeSpacing: 40, linkDistance: 150, nodeStrength: -200 },
+          dagre:         { type: 'dagre',  rankdir: 'TB',         nodesep: 20, ranksep: 60 },
+          circular:      { type: 'circular', radius: 200,         divisions: 5 },
+          concentric:    { type: 'concentric', minNodeSpacing: 40, preventOverlap: true },
+          'neo4j-force': { type: 'force',  preventOverlap: true,  nodeSize: 40, nodeSpacing: 40, linkDistance: 150, nodeStrength: -200 },
+          'free-force':  { type: 'force',  preventOverlap: true,  nodeSize: 40, nodeSpacing: 40, linkDistance: 180, nodeStrength: -140 },
+        };
         const graphOptions: any = {
           container: containerRef.current,
-          width: layout.width,
-          height: layout.height,
-          animate: layoutMode === 'cascade',
+          width: containerWidth,
+          height: containerHeight,
+          animate: true,
           animateCfg: { duration: 720, easing: 'easeCubic' },
           renderer: 'canvas',
           modes: { default: ['drag-canvas', 'zoom-canvas', 'drag-node'] },
           defaultNode: { type: 'circle' },
           defaultEdge: { type: 'line' },
+          layout: g6LayoutConfig[layoutMode] || g6LayoutConfig.concentric,
           // ── G6 状态样式定义（hover 不再通过 updateItem 修改 inline style） ──
           nodeStateStyles: {
             hover: { lineWidth: 3, stroke: '#1677ff' },
@@ -564,11 +559,6 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
           },
           plugins: [tooltip],
         };
-        if (isForceLayout) {
-          graphOptions.layout = layoutMode === 'neo4j-force'
-            ? NEO4J_FORCE_CONFIG
-            : FREE_FORCE_CONFIG;
-        }
         const graph = new G6.Graph(graphOptions);
 
         // ── 事件绑定 ──
@@ -620,8 +610,8 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
 
         graph.data(effectiveGraphData);
         graph.render();
-        if (layoutMode !== 'cascade') graph.fitView(30);
-        lastDataViewportKeyRef.current = `${layoutMode}:${layout.width}:${layout.height}:${nodes.length}:${edges.length}`;
+        graph.fitView(30);
+        lastDataViewportKeyRef.current = `${layoutMode}:${containerWidth}:${containerHeight}:${nodes.length}:${edges.length}`;
         graphRef.current = graph;
         onRenderError?.(null);
       } catch (error) {
@@ -639,10 +629,10 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
       try {
         // 更新前清理 hover 状态
         clearHover(graph);
-        graph.changeSize(layout.width, layout.height);
+        graph.changeSize(containerWidth, containerHeight);
         graph.changeData(effectiveGraphData);
-        const nextViewportKey = `${layoutMode}:${layout.width}:${layout.height}:${nodes.length}:${edges.length}`;
-        if (layoutMode !== 'cascade' && lastDataViewportKeyRef.current !== nextViewportKey) {
+        const nextViewportKey = `${layoutMode}:${containerWidth}:${containerHeight}:${nodes.length}:${edges.length}`;
+        if (lastDataViewportKeyRef.current !== nextViewportKey) {
           graph.fitView(30);
           lastDataViewportKeyRef.current = nextViewportKey;
         }
@@ -650,7 +640,7 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
       } catch (error) {
         onRenderError?.(error instanceof Error ? error.message : 'G6 数据更新失败');
       }
-    }, [effectiveGraphData, layout.width, layout.height, layoutMode, nodes.length, edges.length, clearHover, onRenderError]);
+    }, [effectiveGraphData, containerWidth, containerHeight, layoutMode, nodes.length, edges.length, clearHover, onRenderError]);
 
     // ── 清理 ──
     useEffect(() => () => {
@@ -693,7 +683,7 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
     return (
       <div
         ref={viewportRef}
-        style={{ width: '100%', height: canvasHeight, overflow: 'auto', position: 'relative' }}
+        style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}
       >
         {layoutMode === 'community' && omittedNodeCount > 0 && (
           <div style={{
@@ -727,10 +717,10 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
           }}>
             <div style={{ fontWeight: 600, marginBottom: 8 }}>EvidenceChain / 法规依据</div>
             <div style={{ color: '#8c8c8c', fontSize: 12, marginBottom: 8 }}>
-              主路径 {layout.pathNodeIds.length} 个节点
+              主路径 {(pathNodeIds || []).length} 个节点
             </div>
-            {layout.nodes.filter(node => node.layer === 'Regulation').length > 0
-              ? layout.nodes
+            {nodes.filter(node => node.layer === 'Regulation').length > 0
+              ? nodes
                 .filter(node => node.layer === 'Regulation')
                 .slice(0, 6)
                 .map(node => (
@@ -755,8 +745,8 @@ const FourLayerGraph = forwardRef<FourLayerGraphHandle, FourLayerGraphProps>(
           style={{
             position: 'absolute',
             inset: 0,
-            width: layout.width,
-            height: layout.height,
+            width: containerWidth,
+            height: containerHeight,
             background: 'transparent',
             cursor: 'grab',
           }}

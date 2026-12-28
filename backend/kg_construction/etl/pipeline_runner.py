@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -349,15 +350,24 @@ class PipelineRunner:
 
     # ── Dify-based handlers (stage-aware) ─────────────────────────────
 
-    def make_dify_extract_handler(self, stage: str = "regulation_linking") -> Callable:
+    def make_dify_extract_handler(
+        self,
+        stage: str = "regulation_linking",
+        on_empty: Callable[[str, str], list[dict[str, Any]]] | None = None,
+    ) -> Callable:
         """Create a handler for Dify-based extraction for a specific stage.
 
         Args:
             stage: One of subject_extraction, event_extraction,
                    feature_extraction, regulation_linking.
+            on_empty: Optional fallback (text, filename) -> node/relationship
+                      dicts used when the Dify workflow returns nothing.
 
         Calls the Dify workflow API for the given stage instead of local NER.
         Expects _records from the parse stage containing {file, text} dicts.
+        Output entities are flattened (one dict per node/relationship) with
+        frontend-friendly fields (mention / entityType / canonicalName / sourceFile),
+        so downstream link/resolve and the frontend can consume them directly.
         """
         def handler(source: str, run: PipelineRun) -> PipelineRun:
             records = run.stats.pop("_records", [])
@@ -368,6 +378,31 @@ class PipelineRunner:
 
             client = DifyClient()
             all_entities: list[dict[str, Any]] = []
+            raw_batches: list[dict[str, Any]] = []
+            fallback_used = False
+            cache_hits = 0
+
+            # document_extract 文件级缓存：同文件重传不重调 Dify
+            from services.governance_cache_service import gov_get, gov_key, gov_set
+
+            # 缓存身份显式版本化（工作流内容改动需递增 DIFY_WORKFLOW_VERSION 等）
+            try:
+                from config.settings import settings as _settings
+                doc_versions = ":".join([
+                    str(getattr(_settings, "PARSER_VERSION", "v1")),
+                    str(getattr(_settings, "DIFY_WORKFLOW_VERSION", "2026-09-11-v1")),
+                    str(getattr(_settings, "EXTRACT_PROMPT_VERSION", "v1")),
+                    str(getattr(_settings, "DIFY_MODEL_VERSION", "v1")),
+                ])
+            except Exception:  # noqa: BLE001
+                doc_versions = ":".join([
+                    os.environ.get("PARSER_VERSION", "v1"),
+                    os.environ.get("DIFY_WORKFLOW_VERSION", "2026-09-11-v1"),
+                    os.environ.get("EXTRACT_PROMPT_VERSION", "v1"),
+                    os.environ.get("DIFY_MODEL_VERSION", "v1"),
+                ])
+            DOC_EXTRACT_TTL = 7 * 24 * 3600
+
             for rec in records:
                 text = rec.get("text", "")
                 filename = rec.get("file", "")
@@ -377,17 +412,81 @@ class PipelineRunner:
                     "Dify stage=%s extracting from '%s' (%s chars)",
                     stage, filename, len(text),
                 )
-                dify_result = client.run_workflow_for_stage(text, stage, filename)
-                all_entities.append({
+                sha256 = str(rec.get("sha256") or "").strip()
+                dify_result = None
+                from_doc_cache = False
+                if sha256:
+                    doc_key = gov_key(
+                        "document_extract", "global",
+                        entity=f"{sha256}:{doc_versions}",
+                    )
+                    cached_doc = gov_get(doc_key)
+                    if cached_doc is not None:
+                        dify_result = cached_doc
+                        from_doc_cache = True
+                        cache_hits += 1
+                        logger.info(
+                            "document_extract cache HIT stage=%s sha256=%s items=%s",
+                            stage, sha256[:12], len(dify_result),
+                        )
+                if not from_doc_cache:
+                    dify_result = client.run_workflow_for_stage(text, stage, filename)
+                    if not dify_result and on_empty is not None:
+                        dify_result = on_empty(text, filename)
+                        if dify_result:
+                            fallback_used = True
+                            logger.warning(
+                                "Dify stage=%s empty for '%s', used fallback (%s items). reason=%s",
+                                stage, filename, len(dify_result), getattr(client, "last_error", ""),
+                            )
+                    if sha256 and dify_result:
+                        doc_key = gov_key(
+                            "document_extract", "global",
+                            entity=f"{sha256}:{doc_versions}",
+                        )
+                        gov_set(doc_key, dify_result, ttl=DOC_EXTRACT_TTL)
+                raw_batches.append({
                     "source_file": filename,
                     "dify_output": dify_result,
                 })
+                for item in dify_result:
+                    if not isinstance(item, dict):
+                        continue
+                    flattened = dict(item)
+                    flattened["sourceFile"] = filename
+                    if item.get("type") == "relationship":
+                        all_entities.append(flattened)
+                        continue
+                    labels = item.get("labels") or []
+                    props = item.get("properties") or {}
+                    node_name = (
+                        props.get("name")
+                        or props.get("title")
+                        or props.get("text")
+                        or props.get("COMPANY_NM")
+                        or props.get("PERSON_NM")
+                        or props.get("REGULATOR_NM")
+                        or props.get("CASE_NUMBER")
+                        or next((str(v) for v in props.values() if isinstance(v, str) and v.strip()), "")
+                    )
+                    label = labels[0] if labels else "Unknown"
+                    flattened.update({
+                        "mention": node_name,
+                        "name": node_name,
+                        "canonicalName": node_name,
+                        "entityType": label,
+                        "confidence": 0.9,
+                    })
+                    all_entities.append(flattened)
 
             run.records_processed = len(records)
             run.records_created = len(all_entities)
             run.stats["_entities"] = all_entities
+            run.stats["_dify_batches"] = raw_batches
             run.stats["extraction_method"] = "dify"
             run.stats["extraction_stage"] = stage
+            run.stats["fallback_used"] = fallback_used
+            run.stats["document_cache_hits"] = cache_hits
             return run
         return handler
 
@@ -408,8 +507,17 @@ class PipelineRunner:
             source_config = self.config.get("sources", {}).get(source, {})
             layer = source_config.get("layer", "Regulation")
 
+            # 兼容两种形态：{source_file, dify_output} 批次 或 已展开的实体列表
+            raw_batches = run.stats.pop("_dify_batches", None)
+            if raw_batches:
+                batches = raw_batches
+            elif entities and isinstance(entities[0], dict) and "dify_output" in entities[0]:
+                batches = entities
+            else:
+                batches = [{"source_file": source, "dify_output": entities}]
+
             all_statements: list[str] = []
-            for batch in entities:
+            for batch in batches:
                 dify_output = batch.get("dify_output", [])
                 source_file = batch.get("source_file", "")
                 if not dify_output:

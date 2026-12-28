@@ -1,6 +1,6 @@
 {
-  "name": "WindEye",
-  "short_name": "WindEye",
+  "name": "资本市场风险协同监管与可信安全评测工具",
+  "short_name": "资本市场风险协同监管与可信安全评测工具",
   "display": "standalone",
   "start_url": "./?utm_source=homescreen",
   "theme_color": "#002140",

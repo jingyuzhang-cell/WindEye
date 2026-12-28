@@ -42,6 +42,7 @@ import {
 const RadioGroup = Radio.Group;
 const RadioButton = Radio.Button;
 import React, { useEffect, useRef, useState } from 'react';
+import { useCachedPageState } from '@/utils/pageStateCache';
 import {
   EDGE_STYLE_MAP,
   FACTOR_TYPE_MAP,
@@ -232,21 +233,24 @@ const CRAWL_SOURCE_TO_PIPELINE_SOURCE: Record<string, string> = {
   sse: 'risk_event_sse',
   szse: 'risk_event_szse',
   bse: 'risk_event_bse',
+  csrc: 'risk_event_csrc',
 };
 
 const CRAWL_SOURCE_LABELS: Record<string, string> = {
   sse: '上交所',
   szse: '深交所',
   bse: '北交所',
+  csrc: '证监会',
 };
 
 const PIPELINE_SOURCE_LABELS: Record<string, string> = {
   risk_event_sse: '上交所',
   risk_event_szse: '深交所',
   risk_event_bse: '北交所',
+  risk_event_csrc: '证监会',
 };
 
-const ALL_RISK_PIPELINE_SOURCES = ['risk_event_sse', 'risk_event_szse', 'risk_event_bse'];
+const ALL_RISK_PIPELINE_SOURCES = ['risk_event_sse', 'risk_event_szse', 'risk_event_bse', 'risk_event_csrc'];
 
 const NODE_TYPE_COLORS: Record<string, string> = {
   COMPANY: '#FFC101', PERSON: '#1890FF', PFCOMPANY: '#722ED1',
@@ -255,47 +259,7 @@ const NODE_TYPE_COLORS: Record<string, string> = {
   Regulation: '#FFC101', Law: '#1890FF', Action: '#45B7D1',
 };
 
-// ─── Component ───────────────────────────────────────────────────────
-const ProcessFileButton: React.FC<{ record: any }> = ({ record }) => {
-  const { message: msg } = App.useApp();
-  const [loading, setLoading] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState('');
-
-  if (done) return <Tag color="green">已完成</Tag>;
-  if (error) {
-    return (
-      <Tooltip title={error}>
-        <Button size="small" danger onClick={() => setError('')}>重试</Button>
-      </Tooltip>
-    );
-  }
-
-  const processFile = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ filePath: record.path, source: record.source });
-      const response = await apiFetch(`/api/v1/pipeline/process-file?${params}`, { method: 'POST' });
-      const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.data?.error || data.message || '处理失败');
-      }
-      setDone(true);
-      msg.success(`${record.name} 处理完成${data.data?.file_deleted ? '并已清理' : ''}`);
-    } catch (err: any) {
-      setError(err.message || '网络错误');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Button size="small" type="primary" icon={<PlayCircleOutlined />} loading={loading} onClick={processFile}>
-      执行下一步
-    </Button>
-  );
-};
-
+// ─── Helpers ────────────────────────────────────────────────────────
 const formatCrawlTime = (value?: string) => {
   if (!value || value === '-') return '-';
   const date = new Date(value);
@@ -323,40 +287,43 @@ const formatFileSize = (size?: number) => {
 
 const RiskEventPage: React.FC = () => {
   const { message: msg } = App.useApp();
+  const cacheScope = 'knowledge-build-risk-event';
 
   // Build state
-  const [buildStatus, setBuildStatus] = useState<BuildStatus>('idle');
-  const [buildId, setBuildId] = useState<string | null>(null);
-  const [activeStage, setActiveStage] = useState<StageName>('data_import');
-  const [overallProgress, setOverallProgress] = useState(0);
+  const [buildStatus, setBuildStatus] = useCachedPageState<BuildStatus>(cacheScope, 'buildStatus', 'idle');
+  const [buildId, setBuildId] = useCachedPageState<string | null>(cacheScope, 'buildId', null);
+  const [activeStage, setActiveStage] = useCachedPageState<StageName>(cacheScope, 'activeStage', 'data_import');
+  const [overallProgress, setOverallProgress] = useCachedPageState(cacheScope, 'overallProgress', 0);
   const [abortRef] = useState<{ controller: AbortController | null }>({ controller: null });
 
   // Stage data
-  const [dataSources, setDataSources] = useState<DataSource[]>([]);
-  const [subjects, setSubjects] = useState<SubjectEntity[]>([]);
-  const [events, setEvents] = useState<ExtractedEvent[]>([]);
-  const [features, setFeatures] = useState<RiskFeature[]>([]);
-  const [regulations, setRegulations] = useState<RegulationMatch[]>([]);
-  const [missingRegulations, setMissingRegulations] = useState<MissingRegulation[]>([]);
-  const [qccLookupRecords, setQccLookupRecords] = useState<QccLookupRecord[]>([]);
-  const [importPreview, setImportPreview] = useState<{ nodes: any[]; edges: any[] } | null>(null);
-  const [importResult, setImportResult] = useState<ImportStats | null>(null);
-  const [stageLogs, setStageLogs] = useState<StageLog[]>([]);
-  const [buildHistory, setBuildHistory] = useState<BuildRecord[]>([]);
-  const [jsonArtifacts, setJsonArtifacts] = useState<JsonArtifact[]>([]);
+  const [dataSources, setDataSources] = useCachedPageState<DataSource[]>(cacheScope, 'dataSources', []);
+  const [subjects, setSubjects] = useCachedPageState<SubjectEntity[]>(cacheScope, 'subjects', []);
+  const [events, setEvents] = useCachedPageState<ExtractedEvent[]>(cacheScope, 'events', []);
+  const [features, setFeatures] = useCachedPageState<RiskFeature[]>(cacheScope, 'features', []);
+  const [regulations, setRegulations] = useCachedPageState<RegulationMatch[]>(cacheScope, 'regulations', []);
+  const [missingRegulations, setMissingRegulations] = useCachedPageState<MissingRegulation[]>(cacheScope, 'missingRegulations', []);
+  const [qccLookupRecords, setQccLookupRecords] = useCachedPageState<QccLookupRecord[]>(cacheScope, 'qccLookupRecords', []);
+  const [importPreview, setImportPreview] = useCachedPageState<{ nodes: any[]; edges: any[] } | null>(cacheScope, 'importPreview', null);
+  const [importResult, setImportResult] = useCachedPageState<ImportStats | null>(cacheScope, 'importResult', null);
+  const [stageLogs, setStageLogs] = useCachedPageState<StageLog[]>(cacheScope, 'stageLogs', []);
+  const [buildHistory, setBuildHistory] = useCachedPageState<BuildRecord[]>(cacheScope, 'buildHistory', []);
+  const [jsonArtifacts, setJsonArtifacts] = useCachedPageState<JsonArtifact[]>(cacheScope, 'jsonArtifacts', []);
 
   // UI state
-  const [uploadedFiles, setUploadedFiles] = useState<any[]>([]);
-  const [selectedCrawlers, setSelectedCrawlers] = useState<string[]>(['risk_event_bse']);
+  const [uploadedFiles, setUploadedFiles] = useCachedPageState<any[]>(cacheScope, 'uploadedFiles', []);
+  const [selectedCrawlers, setSelectedCrawlers] = useCachedPageState<string[]>(cacheScope, 'selectedCrawlers', ['risk_event_bse']);
   const [scanLoading, setScanLoading] = useState(false);
-  const [scannedFiles, setScannedFiles] = useState<Record<string, any[]>>({});
+  const [scannedFiles, setScannedFiles] = useCachedPageState<Record<string, any[]>>(cacheScope, 'scannedFiles', {});
+  const [selectedFileKeys, setSelectedFileKeys] = useCachedPageState<React.Key[]>(cacheScope, 'selectedFileKeys', []);
+  const [batchProcessing, setBatchProcessing] = useState(false);
   const [pipelineRunning, setPipelineRunning] = useState(false);
   const [running, setRunning] = useState(false);
-  const [eventViewMode, setEventViewMode] = useState<'table' | 'timeline'>('table');
-  const [selectedEvent, setSelectedEvent] = useState<ExtractedEvent | null>(null);
+  const [eventViewMode, setEventViewMode] = useCachedPageState<'table' | 'timeline'>(cacheScope, 'eventViewMode', 'table');
+  const [selectedEvent, setSelectedEvent] = useCachedPageState<ExtractedEvent | null>(cacheScope, 'selectedEvent', null);
   const [importing, setImporting] = useState(false);
-  const [importTab, setImportTab] = useState<'upload' | 'crawl'>('upload');
-  const [regulationFiles, setRegulationFiles] = useState<any[]>([]);
+  const [importTab, setImportTab] = useCachedPageState<'upload' | 'crawl'>(cacheScope, 'importTab', 'upload');
+  const [regulationFiles, setRegulationFiles] = useCachedPageState<any[]>(cacheScope, 'regulationFiles', []);
   const [regulationProcessing, setRegulationProcessing] = useState(false);
   const scannedFileRows = Object.entries(scannedFiles).flatMap(([source, files]) => (
     files.map((file: any, index: number) => ({
@@ -366,6 +333,7 @@ const RiskEventPage: React.FC = () => {
       sourceLabel: PIPELINE_SOURCE_LABELS[source] || source,
       name: file.name || file.fileName || file.originalName || '-',
       sizeDisplay: file.size_display || file.sizeDisplay || '-',
+      sizeBytes: Number(file.sizeBytes || file.size || 0),
       modifiedAt: file.collectedAt || file.collected_at || file.modifiedAt || file.modified_at || file.time || '-',
       path: file.path || file.filePath || '',
     }))
@@ -389,6 +357,7 @@ const RiskEventPage: React.FC = () => {
     sourceLabel: file.sourceLabel || CRAWL_SOURCE_LABELS[file.source] || file.source,
     name: file.fileName || file.savedName || '-',
     sizeDisplay: file.sizeDisplay || file.size_display || formatFileSize(file.sizeBytes || file.size),
+    sizeBytes: Number(file.sizeBytes || file.size || 0),
     collectedAt: file.collectedAt || file.collected_at || file.modifiedAt || file.modified_at || '-',
   }));
 
@@ -469,7 +438,7 @@ const RiskEventPage: React.FC = () => {
       }
       return true;
     } catch {
-      const message = '后端服务未连接，或还没有重启到最新版本。请确认 WindEye backend 在 http://localhost:8002 运行后再上传法规。';
+      const message = '后端服务未连接，或还没有重启到最新版本。请确认资本市场风险协同监管与可信安全评测工具后端在 http://localhost:8002 运行后再上传法规。';
       addLog('regulation', message, 'error');
       msg.error(message);
       return false;
@@ -945,6 +914,54 @@ const RiskEventPage: React.FC = () => {
     }
   };
 
+  // ─── Batch process selected scanned files ─────────────────────────
+  const handleBatchProcessFiles = async () => {
+    if (selectedFileKeys.length === 0) {
+      msg.warning('请先勾选要处理的文件');
+      return;
+    }
+    setBatchProcessing(true);
+    let successCount = 0;
+    let failCount = 0;
+    const initializedSources = new Set<string>();
+    const successfulSources = new Set<string>();
+    for (const key of selectedFileKeys) {
+      const record = scannedFileRows.find((r) => r.key === key);
+      if (!record) continue;
+      try {
+        const params = new URLSearchParams({
+          filePath: record.path,
+          source: record.source,
+          reset_batch: String(!initializedSources.has(record.source)),
+        });
+        const response = await apiFetch(`/api/v1/pipeline/process-file?${params}`, { method: 'POST' });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.data?.error || data.message || '处理失败');
+        }
+        initializedSources.add(record.source);
+        successfulSources.add(record.source);
+        successCount++;
+        msg.success(`${record.name} 处理完成`);
+      } catch (err: any) {
+        failCount++;
+        msg.error(`${record.name} 处理失败: ${err.message}`);
+      }
+    }
+    setBatchProcessing(false);
+    if (successfulSources.size > 0) {
+      setSelectedCrawlers(Array.from(successfulSources));
+    }
+    if (failCount === 0) {
+      setBuildStatus('paused');
+      setActiveStage('feature_extraction');
+      setOverallProgress(55);
+      msg.success(`第一步完成：${successCount} 个文件已解析并保留，可生成事件/特征 JSON`);
+    } else {
+      msg.warning(`${successCount} 个成功，${failCount} 个失败`);
+    }
+  };
+
   const handleRunPipeline = async (sourceOverride?: string) => {
     const source = sourceOverride || selectedCrawlers[0];
     if (!source) {
@@ -1084,8 +1101,8 @@ const RiskEventPage: React.FC = () => {
   // ── Stage 2-5: Dify extraction API ──────────────────────────────
   const [extracting, setExtracting] = useState<Record<string, boolean>>({});
 
-  const runExtraction = async (stage: StageName) => {
-    const source = selectedCrawlers[0];
+  const runExtraction = async (stage: StageName, sourceOverride?: string) => {
+    const source = sourceOverride || selectedCrawlers[0];
     if (!source) {
       msg.warning('请先在数据导入中选择数据源');
       return;
@@ -1120,7 +1137,11 @@ const RiskEventPage: React.FC = () => {
           riskLevel: n.properties?.risk_level || 'medium',
           description: n.properties?.description || '',
         }));
-        setEvents(newEvents);
+        setEvents((prev) => {
+          const merged = new Map(prev.map((item) => [item.id, item]));
+          newEvents.forEach((item) => merged.set(item.id, item));
+          return Array.from(merged.values());
+        });
       } else if (stage === 'feature_extraction') {
         const newFeatures: RiskFeature[] = nodes.map((n: any, i: number) => ({
           id: n.id || `feat_${i}`,
@@ -1131,7 +1152,11 @@ const RiskEventPage: React.FC = () => {
           evidence: n.properties?.evidence || '',
           confidence: n.properties?.confidence || 0.7,
         }));
-        setFeatures(newFeatures);
+        setFeatures((prev) => {
+          const merged = new Map(prev.map((item) => [item.id, item]));
+          newFeatures.forEach((item) => merged.set(item.id, item));
+          return Array.from(merged.values());
+        });
       }
 
       // Build G6 preview from all accumulated data
@@ -1251,8 +1276,8 @@ const RiskEventPage: React.FC = () => {
   };
 
   const generateEventFeatureJson = async () => {
-    const source = selectedCrawlers[0];
-    if (!source) {
+    const sources = selectedCrawlers;
+    if (sources.length === 0) {
       msg.warning('请先完成第一步，导入上传文件');
       return null;
     }
@@ -1260,31 +1285,43 @@ const RiskEventPage: React.FC = () => {
     setActiveStage('feature_extraction');
     setBuildStatus('running');
     setOverallProgress(55);
-    addLog('event_extraction', '手动执行：上传文件送入风险事件 Dify', 'info');
-    const eventResult = await runExtraction('event_extraction');
-    if (!eventResult) {
-      setBuildStatus('failed');
-      return null;
-    }
+    setEvents([]);
+    setFeatures([]);
+    setImportPreview(null);
 
-    setOverallProgress(78);
-    addLog('feature_extraction', '手动执行：风险事件 Dify 结果送入特征层 Dify，生成 JSON', 'info');
-    const featureResult = await runExtraction('feature_extraction');
-    setBuildStatus(featureResult ? 'paused' : 'failed');
-    setOverallProgress(featureResult ? 88 : overallProgress);
-    if (featureResult) {
+    let latestFeatureResult: Awaited<ReturnType<typeof runExtraction>> = null;
+    for (const source of sources) {
+      addLog('event_extraction', `手动执行：${PIPELINE_SOURCE_LABELS[source] || source} 文件送入风险事件 Dify`, 'info');
+      const eventResult = await runExtraction('event_extraction', source);
+      if (!eventResult) {
+        setBuildStatus('failed');
+        return null;
+      }
+
+      setOverallProgress(78);
+      addLog('feature_extraction', `手动执行：${PIPELINE_SOURCE_LABELS[source] || source} 风险事件结果送入特征层 Dify`, 'info');
+      const featureResult = await runExtraction('feature_extraction', source);
+      if (!featureResult) {
+        setBuildStatus('failed');
+        return null;
+      }
+      latestFeatureResult = featureResult;
+
       const eventNodes = artifactNumber(eventResult.data?.json_artifact?.nodeCount ?? eventResult.nodes?.length);
       const eventEdges = artifactNumber(eventResult.data?.json_artifact?.edgeCount ?? eventResult.edges?.length);
       const featureNodes = artifactNumber(featureResult.data?.json_artifact?.nodeCount ?? featureResult.nodes?.length);
       const featureEdges = artifactNumber(featureResult.data?.json_artifact?.edgeCount ?? featureResult.edges?.length);
       addLog(
         'feature_extraction',
-        `JSON 已保存：事件层 ${eventNodes} 节点/${eventEdges} 关系；特征层 ${featureNodes} 节点/${featureEdges} 关系`,
+        `${PIPELINE_SOURCE_LABELS[source] || source} JSON 已保存：事件层 ${eventNodes} 节点/${eventEdges} 关系；特征层 ${featureNodes} 节点/${featureEdges} 关系`,
         'success',
       );
-      msg.success('事件层与特征层 JSON 已生成并保存');
     }
-    return featureResult;
+
+    setBuildStatus('paused');
+    setOverallProgress(88);
+    msg.success('事件层与特征层 JSON 已生成并保存');
+    return latestFeatureResult;
   };
 
   const uploadRegulationFiles = async () => {
@@ -1345,7 +1382,7 @@ const RiskEventPage: React.FC = () => {
     } catch (err: any) {
       const rawMessage = err?.message || String(err);
       const friendlyMessage = rawMessage.includes('Failed to fetch')
-        ? '法规处理失败：无法连接 WindEye 后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
+        ? '法规处理失败：无法连接资本市场风险协同监管与可信安全评测工具后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
         : `法规处理失败: ${rawMessage}`;
       addLog('regulation', friendlyMessage, 'error');
       msg.error(friendlyMessage);
@@ -1475,7 +1512,7 @@ const RiskEventPage: React.FC = () => {
     <Card
       size="small"
       style={{ marginBottom: 16, borderColor: '#d3adf7', background: '#fcfaff' }}
-      bodyStyle={{ padding: '14px 18px' }}
+      styles={{ body: { padding: '14px 18px' } }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
         <Space direction="vertical" size={2} style={{ flex: 1, minWidth: 320 }}>
@@ -1516,7 +1553,7 @@ const RiskEventPage: React.FC = () => {
 
   // ─── Render: left panel ───────────────────────────────────────────
   const renderLeftPanel = () => (
-    <div style={{ height: '100%', overflow: 'auto' }}>
+    <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
       {/* Unified Data Import Card */}
       <Card size="small" title="第一步：爬虫抽取和数据导入" style={{ marginBottom: 12 }}>
         <Tabs
@@ -1563,7 +1600,7 @@ const RiskEventPage: React.FC = () => {
                       ))}
                     </div>
                     <div style={{ fontSize: 12, color: '#64748b' }}>
-                      扫描本地三大交易所公告 PDF，并仅展示通过真实性校验的文件。
+                      扫描本地爬虫文件（三大交易所公告 PDF、证监会处罚决定书 TXT），并仅展示通过真实性校验的文件。
                     </div>
                     <div style={{ marginTop: 8 }}>
                       <Button
@@ -1586,9 +1623,9 @@ const RiskEventPage: React.FC = () => {
                               {files.length > 0 && (
                                 <div style={{ maxHeight: 100, overflow: 'auto', background: '#f8fafc', borderRadius: 4, padding: '4px 8px' }}>
                                   {files.map((f: any, i: number) => (
-                                    <div key={i} style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace', display: 'flex', justifyContent: 'space-between' }}>
-                                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{f.name}</span>
-                                      <span>{f.size_display}</span>
+                                    <div key={i} style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace', display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 0' }}>
+                                      <span style={{ whiteSpace: 'normal', wordBreak: 'break-all', maxWidth: '78%' }}>{f.name}</span>
+                                      <span style={{ flexShrink: 0 }}>{f.size_display}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -1601,17 +1638,6 @@ const RiskEventPage: React.FC = () => {
                   </div>
 
                   <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-                    {buildStatus === 'idle' && (
-                      <Button
-                        type="primary"
-                        icon={<PlayCircleOutlined />}
-                        onClick={handleStartBuild}
-                        loading={pipelineRunning}
-                        disabled={uploadedFiles.length === 0 && selectedCrawlers.length === 0}
-                      >
-                        执行第一步
-                      </Button>
-                    )}
                     {(buildStatus === 'completed' || buildStatus === 'failed' || buildStatus === 'paused') && (
                       <Button icon={<ReloadOutlined />} onClick={handleReset}>重新构建</Button>
                     )}
@@ -1881,16 +1907,42 @@ const RiskEventPage: React.FC = () => {
                 pagination={{ pageSize: 8, showSizeChanger: false }}
                 columns={[
                   { title: '序号', dataIndex: 'index', key: 'index', width: 72 },
-                  { title: '名称', dataIndex: 'name', key: 'name', ellipsis: true, render: (name: string) => <Space><FilePdfOutlined style={{ color: '#f5222d' }} />{name}</Space> },
+                  {
+                    title: '名称',
+                    dataIndex: 'name',
+                    key: 'name',
+                    width: 360,
+                    sorter: (a: any, b: any) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'),
+                    render: (name: string) => (
+                      <span style={{ display: 'flex', alignItems: 'flex-start', gap: 6, whiteSpace: 'normal', wordBreak: 'break-all' }}>
+                        <FilePdfOutlined style={{ color: '#f5222d', marginTop: 3, flexShrink: 0 }} />
+                        <span>{name}</span>
+                      </span>
+                    ),
+                  },
                   {
                     title: '爬取时间',
                     dataIndex: 'collectedAt',
                     key: 'collectedAt',
                     width: 180,
+                    sorter: (a: any, b: any) => new Date(a.collectedAt || 0).getTime() - new Date(b.collectedAt || 0).getTime(),
                     render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{formatCrawlTime(value)}</span>,
                   },
-                  { title: '来源', dataIndex: 'sourceLabel', key: 'sourceLabel', width: 110, render: (source: string) => <Tag color="blue">{source}</Tag> },
-                  { title: '大小', dataIndex: 'sizeDisplay', key: 'sizeDisplay', width: 100 },
+                  {
+                    title: '来源',
+                    dataIndex: 'sourceLabel',
+                    key: 'sourceLabel',
+                    width: 110,
+                    sorter: (a: any, b: any) => String(a.sourceLabel || '').localeCompare(String(b.sourceLabel || ''), 'zh-CN'),
+                    render: (source: string) => <Tag color="blue">{source}</Tag>,
+                  },
+                  {
+                    title: '大小',
+                    dataIndex: 'sizeDisplay',
+                    key: 'sizeDisplay',
+                    width: 100,
+                    sorter: (a: any, b: any) => (a.sizeBytes || 0) - (b.sizeBytes || 0),
+                  },
                 ]}
               />
               <div style={{ marginTop: 16, textAlign: 'center' }}>
@@ -1924,55 +1976,92 @@ const RiskEventPage: React.FC = () => {
                 </div>
               </Card>
             ) : scannedFileRows.length > 0 ? (
-              <Table
-                dataSource={scannedFileRows}
-                rowKey="key"
-                size="small"
-                pagination={{ pageSize: 8, showSizeChanger: false }}
-                columns={[
-                  { title: '序号', dataIndex: 'index', key: 'index', width: 72 },
-                  {
-                    title: '名称',
-                    dataIndex: 'name',
-                    key: 'name',
-                    ellipsis: true,
-                    render: (name: string, record: any) => (
-                      <Tooltip title={record.path || name}>
-                        <Space>
-                          <FilePdfOutlined style={{ color: '#f5222d' }} />
-                          <span>{name}</span>
-                        </Space>
-                      </Tooltip>
-                    ),
-                  },
-                  {
-                    title: '爬取时间',
-                    dataIndex: 'modifiedAt',
-                    key: 'modifiedAt',
-                    width: 170,
-                    render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{formatCrawlTime(value)}</span>,
-                  },
-                  { title: '来源', dataIndex: 'sourceLabel', key: 'sourceLabel', width: 120, render: (source: string) => <Tag color="blue">{source}</Tag> },
-                  { title: '大小', dataIndex: 'sizeDisplay', key: 'sizeDisplay', width: 100 },
-                  {
-                    title: '操作',
-                    key: 'action',
-                    width: 130,
-                    render: (_: any, record: any) => <ProcessFileButton record={record} />,
-                  },
-                ]}
-              />
+              <>
+                <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 13, color: '#64748b' }}>
+                    {selectedFileKeys.length > 0 ? `已选择 ${selectedFileKeys.length} 个文件` : '勾选文件后批量执行第一步'}
+                  </span>
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<PlayCircleOutlined />}
+                    onClick={handleBatchProcessFiles}
+                    loading={batchProcessing}
+                    disabled={selectedFileKeys.length === 0}
+                  >
+                    执行第一步
+                  </Button>
+                </div>
+                <Table
+                  dataSource={scannedFileRows}
+                  rowKey="key"
+                  size="small"
+                  pagination={{ pageSize: 8, showSizeChanger: false }}
+                  rowSelection={{
+                    selectedRowKeys: selectedFileKeys,
+                    onSelect: (record: any, selected: boolean) => {
+                      if (selected) {
+                        setSelectedFileKeys((prev) => [...prev, record.key]);
+                      } else {
+                        setSelectedFileKeys((prev) => prev.filter((k) => k !== record.key));
+                      }
+                    },
+                    onSelectAll: (selected: boolean, _: any[], changeRows: any[]) => {
+                      if (selected) {
+                        // Select ALL rows across all pages
+                        setSelectedFileKeys(scannedFileRows.map((r) => r.key));
+                      } else {
+                        // Deselect ALL rows across all pages
+                        setSelectedFileKeys([]);
+                      }
+                    },
+                  }}
+                  columns={[
+                    { title: '序号', dataIndex: 'index', key: 'index', width: 72 },
+                    {
+                      title: '名称',
+                      dataIndex: 'name',
+                      key: 'name',
+                      width: 360,
+                      sorter: (a: any, b: any) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN'),
+                      render: (name: string, record: any) => (
+                        <Tooltip title={record.path || name}>
+                          <span style={{ display: 'flex', alignItems: 'flex-start', gap: 6, whiteSpace: 'normal', wordBreak: 'break-all' }}>
+                            <FilePdfOutlined style={{ color: '#f5222d', marginTop: 3, flexShrink: 0 }} />
+                            <span>{name}</span>
+                          </span>
+                        </Tooltip>
+                      ),
+                    },
+                    {
+                      title: '爬取时间',
+                      dataIndex: 'modifiedAt',
+                      key: 'modifiedAt',
+                      width: 170,
+                      sorter: (a: any, b: any) => new Date(a.modifiedAt || 0).getTime() - new Date(b.modifiedAt || 0).getTime(),
+                      render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{formatCrawlTime(value)}</span>,
+                    },
+                    {
+                      title: '来源',
+                      dataIndex: 'sourceLabel',
+                      key: 'sourceLabel',
+                      width: 120,
+                      sorter: (a: any, b: any) => String(a.sourceLabel || '').localeCompare(String(b.sourceLabel || ''), 'zh-CN'),
+                      render: (source: string) => <Tag color="blue">{source}</Tag>,
+                    },
+                    {
+                      title: '大小',
+                      dataIndex: 'sizeDisplay',
+                      key: 'sizeDisplay',
+                      width: 100,
+                      sorter: (a: any, b: any) => (a.sizeBytes || 0) - (b.sizeBytes || 0),
+                    },
+                  ]}
+                />
+              </>
             ) : (
               <Empty description={importTab === 'crawl' ? '请先在左侧“数据采集”标签页设置时间范围、页数和文件数，然后点击“开始采集”' : '尚未导入数据。请先上传PDF文件，或扫描本地北交所爬虫文件后点击【执行下一步】。'}>
-                <Space>
-                  {importTab === 'crawl' ? (
-                    <Button type="primary" icon={<CloudDownloadOutlined />} onClick={() => setImportTab('crawl')}>
-                      去数据采集
-                    </Button>
-                  ) : (
-                    <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleStartBuild}>执行第一步</Button>
-                  )}
-                </Space>
+                {importTab === 'crawl' && (<Button type="primary" icon={<CloudDownloadOutlined />} onClick={() => setImportTab('crawl')}>去数据采集</Button>)}
               </Empty>
             )
           ) : (
@@ -2464,12 +2553,12 @@ const RiskEventPage: React.FC = () => {
 
       <Row gutter={16} style={{ height: 'calc(100vh - 240px)' }}>
         {/* Left Panel */}
-        <Col span={7} style={{ height: '100%' }}>
+        <Col span={7} style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {renderLeftPanel()}
         </Col>
 
         {/* Right Panel */}
-        <Col span={17} style={{ height: '100%', overflow: 'auto' }}>
+        <Col span={17} style={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <Card
             size="small"
             title={
@@ -2488,11 +2577,6 @@ const RiskEventPage: React.FC = () => {
             }
             extra={
               <Space>
-                {buildStatus === 'idle' && (
-                  <Button type="primary" size="small" icon={<PlayCircleOutlined />} onClick={handleStartBuild} disabled={uploadedFiles.length === 0 && selectedCrawlers.length === 0}>
-                    执行第一步
-                  </Button>
-                )}
                 {(activeStage === 'event_extraction' || activeStage === 'feature_extraction') && (buildStatus === 'paused' || buildStatus === 'completed' || buildStatus === 'running') && (
                   <Button size="small" icon={<ThunderboltOutlined />} onClick={() => setActiveStage('feature_extraction')}>
                     分步操作
@@ -2501,18 +2585,10 @@ const RiskEventPage: React.FC = () => {
                 {(buildStatus === 'running' || pipelineRunning) && (
                   <Button danger size="small" icon={<CloseCircleOutlined />} onClick={handleReset}>取消</Button>
                 )}
-                <Button size="small" onClick={() => {
-                  const idx = MAIN_STAGE_KEYS.findIndex((key) => key === activeMainStage);
-                  if (idx > 0) setActiveStage(MAIN_STAGE_KEYS[idx - 1]);
-                }} disabled={stageIndex <= 0 || running || pipelineRunning}>上一阶段</Button>
-                <Button size="small" onClick={() => {
-                  const idx = MAIN_STAGE_KEYS.findIndex((key) => key === activeMainStage);
-                  if (idx >= 0 && idx < MAIN_STAGE_KEYS.length - 1) setActiveStage(MAIN_STAGE_KEYS[idx + 1]);
-                }} disabled={stageIndex < 0 || stageIndex >= MAIN_STAGE_KEYS.length - 1 || running || pipelineRunning}>下一阶段</Button>
               </Space>
             }
-            style={{ height: '100%' }}
-            bodyStyle={{ height: 'calc(100% - 48px)', overflow: 'auto' }}
+            style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+            styles={{ body: { flex: 1, minHeight: 0, overflow: 'auto' } }}
           >
             {renderStageContent()}
           </Card>

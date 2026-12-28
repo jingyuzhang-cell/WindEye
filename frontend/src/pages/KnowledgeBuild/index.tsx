@@ -361,7 +361,7 @@ const KnowledgeBuild: React.FC = () => {
       }
       return true;
     } catch {
-      const message = '后端服务未连接，或还没有重启到最新版本。请确认 WindEye backend 在 http://localhost:8002 运行后再上传法规。';
+      const message = '后端服务未连接，或还没有重启到最新版本。请确认资本市场风险协同监管与可信安全评测工具后端在 http://localhost:8002 运行后再上传法规。';
       addLog('regulation', message, 'error');
       msg.error(message);
       return false;
@@ -1220,7 +1220,7 @@ const KnowledgeBuild: React.FC = () => {
     } catch (err: any) {
       const rawMessage = err?.message || String(err);
       const friendlyMessage = rawMessage.includes('Failed to fetch')
-        ? '法规处理失败：无法连接 WindEye 后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
+        ? '法规处理失败：无法连接资本市场风险协同监管与可信安全评测工具后端上传接口。请重启后端和前端，确认前端代理指向 http://localhost:8002。'
         : `法规处理失败: ${rawMessage}`;
       addLog('regulation', friendlyMessage, 'error');
       msg.error(friendlyMessage);
@@ -1350,7 +1350,7 @@ const KnowledgeBuild: React.FC = () => {
     <Card
       size="small"
       style={{ marginBottom: 16, borderColor: '#d3adf7', background: '#fcfaff' }}
-      bodyStyle={{ padding: '14px 18px' }}
+      styles={{ body: { padding: '14px 18px' } }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
         <Space direction="vertical" size={2} style={{ flex: 1, minWidth: 320 }}>
@@ -2325,7 +2325,7 @@ const KnowledgeBuild: React.FC = () => {
               </Space>
             }
             style={{ height: '100%' }}
-            bodyStyle={{ height: 'calc(100% - 48px)', overflow: 'auto' }}
+            styles={{ body: { height: 'calc(100% - 48px)', overflow: 'auto' } }}
           >
             {renderStageContent()}
           </Card>

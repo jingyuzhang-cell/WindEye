@@ -15,6 +15,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # Prevent Neo4jClient.from_env() from failing at import time during tests
 os.environ.setdefault("NEO4J_PASSWORD", "fake-for-testing")
 
+# 手工验收脚本（需真实 HTTP 服务端，非 pytest 单测）：排除出 pytest 收集，
+# 仍可用 `python tests/test_community_api.py` 直接运行。
+collect_ignore = ["test_community_api.py", "test_risk_path__api.py"]
+
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: real scraping with network (requires Chrome/WebDriver)")

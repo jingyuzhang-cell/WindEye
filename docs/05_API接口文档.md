@@ -34,6 +34,7 @@ BiDA-KG 系统 API 按**核心功能能力**组织，每个能力独立成章，
 | `/api/v1/graph/cross-stats` | GET | 无 | `cross_layer_rels`，含层间关系数量和关系类型 | 跨层连接统计 |
 | `/api/v1/graph/data` | GET | Query：`layer`、`relationType`、`limit`、`depth` | `nodes`、`edges`（节点含 `id/element_id/name/type/properties`，边含 `source/target/relation/properties`） | 页面初始化加载图谱，支持按层级和关系类型筛选 |
 | `/api/v1/graph/search-all` | GET | Query：`q` 必填，`depth`、`layer`、`limit` | 以匹配节点为中心的跨层 `nodes`、`edges` | 按节点名称模糊查询所有层级（主搜索框） |
+| `/api/v1/graph/event-subgraph` | POST | Body：`event`/`entities`/`relations`/`depth`/`expansionPolicy` | `eventSubgraph.nodes/edges`（Subject→Event→Feature→Regulation 四层证据闭包） | 事件驱动证据子图构建（协同监管 Step1）；`search-all` 为通用检索兜底 |
 | `/api/v1/graph/search` | GET | Query：`q`、`layer`、`nodeType`、`relType`、`layers`、`limit` | 过滤后的 `nodes`、`edges`；无条件时返回空图 | 按节点类型、关系类型组合精确检索 |
 | `/api/v1/graph/subgraph/{node_id}` | GET | Path：`node_id`；Query：`layer`、`limit` | 指定节点的 1 跳邻居 `nodes`、`edges` | 单击节点展开直接关联子图 |
 | `/api/v1/graph/expand/{node_id}` | GET | Path：`node_id`；Query：`depth`、`limit` | 指定节点 N 跳范围内的 `nodes`、`edges` | 双击节点展开更深层关联（1-5 跳） |

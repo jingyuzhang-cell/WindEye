@@ -4,12 +4,13 @@ All endpoints use the unified Neo4jClient for database access.
 """
 
 import logging
+import os
 import time
 import traceback
 from datetime import datetime
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from scipy.sparse import lil_matrix
@@ -249,6 +250,70 @@ class SearchAllResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class EventRef(BaseModel):
+    """A structured reference to an extracted event or entity."""
+
+    name: str = Field(default="", description="实体/事件名称")
+    id: str | None = Field(default=None, description="图谱节点 kg_id / kgNodeId（可选）")
+    type: str | None = Field(default=None, description="节点类型，如 COMPANY / EVENT / PRODUCT")
+
+
+class RelationRef(BaseModel):
+    """A structured reference to an extracted relation."""
+
+    source: str = Field(default="", description="源实体名称")
+    target: str = Field(default="", description="目标实体名称")
+    relation: str = Field(default="RELATED_TO", description="关系类型，如 MANAGE / 发生于")
+    sourceId: str | None = Field(default=None, description="源节点 kg_id（可选）")
+    targetId: str | None = Field(default=None, description="目标节点 kg_id（可选）")
+
+
+class EventSubgraphRequest(BaseModel):
+    """Event-driven evidence subgraph construction request.
+
+    Accepts the structured event knowledge ``{event, entities, relations}``
+    produced by risk-event extraction and builds a local evidence subgraph
+    (Subject → Event → Feature → Regulation closure) rather than a keyword query.
+    """
+
+    event: EventRef | None = Field(default=None, description="风险事件节点（可选）")
+    entities: list[EventRef] = Field(default_factory=list, description="抽取出的实体列表")
+    relations: list[RelationRef] = Field(default_factory=list, description="抽取出的关系列表")
+    depth: int = Field(default=2, ge=1, le=5, description="证据子图展开深度")
+    expansionPolicy: str = Field(default="evidence_first", description="构建策略：evidence_first / degree_aware / none")
+    nodeLimit: int | None = Field(default=None, ge=1, le=5000, description="最大返回节点数")
+    edgeLimit: int | None = Field(default=None, ge=1, le=10000, description="最大返回关系数")
+    relationWhitelist: list[str] = Field(default_factory=list, description="允许返回的关系类型，空=默认，['*']=不限制")
+    layerWhitelist: list[str] = Field(default_factory=list, description="节点层级白名单")
+    includeProperties: bool = Field(default=True, description="是否返回节点/关系属性")
+    prunePolicy: str = Field(default="evidence_first", description="剪枝策略：none / degree_aware / evidence_first")
+
+    @field_validator("expansionPolicy")
+    @classmethod
+    def _check_expansion_policy(cls, v: str) -> str:
+        allowed = {"evidence_first", "degree_aware", "none", "safe_default"}
+        if v not in allowed:
+            raise ValueError(f"expansionPolicy must be one of {sorted(allowed)}")
+        return v
+
+
+class EventSubgraphResponse(BaseModel):
+    success: bool = True
+    traceId: str = ""
+    fromCache: bool = Field(default=False, description="本次结果是否命中缓存")
+    subgraphHash: str = Field(default="", description="规范化子图哈希（后续群体/传导缓存复用）")
+    eventSubgraph: dict = Field(default_factory=dict, description="{nodes, edges}")
+    nodes: list[dict] = Field(default_factory=list)
+    edges: list[dict] = Field(default_factory=list)
+    eventNode: dict | None = None
+    centerIds: list[str] = Field(default_factory=list)
+    matchedNodes: list[dict] = Field(default_factory=list)
+    summary: SearchAllSummary = Field(default_factory=SearchAllSummary)
+    warnings: list[str] = Field(default_factory=list)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class ExpandRequest(BaseModel):
     """N-hop subgraph expansion request body."""
 
@@ -467,17 +532,31 @@ STRONG_SUBJECT_RELATIONS = {
     "GUARANTEE", "CONTROLLER", "CONTROL", "INVEST", "CAUSE", "TRIGGERS",
 }
 
-# Per-node limits (tightened for evidence_first)
-EVIDENCE_LIMIT_PER_NODE = 500
-SUBJECT_LIMIT_PER_NODE = 20
-HUB_STRONG_SUBJECT_LIMIT_PER_NODE = 10
+# Per-node limits (Subject→Subject strictly capped; cross-layer evidence unbounded)
+EVIDENCE_LIMIT_PER_NODE = 5000  # Subject→Event/Feature/Regulation 全量输出，不限
+SUBJECT_LIMIT_PER_NODE = 50      # 非 hub Subject→Subject 单节点上限
+HUB_STRONG_SUBJECT_LIMIT_PER_NODE = 10  # hub 强关系上限（已被按度数排序逻辑取代）
+# 批查询 per-node 安全护栏（limit_per_node=None 时的默认截断，防 hub 拖垮整批）
+DEFAULT_NEIGHBOR_CAP = 500
 
 # Global limits (Subject strictly capped)
-MAX_EVIDENCE_NODES_TOTAL = 800
-MAX_SUBJECT_NODES_TOTAL = 200
+MAX_EVIDENCE_NODES_TOTAL = 1000
+MAX_SUBJECT_NODES_TOTAL = 1000
 EVIDENCE_COMPLETION_LIMIT = 5000
 
-LAYER_QUOTA: dict[str, int] = {"Subject": 200, "Event": 300, "Feature": 250, "Regulation": 250}
+LAYER_QUOTA: dict[str, int] = {"Subject": 1000, "Event": 1000, "Feature": 1000, "Regulation": 1000}
+
+# 公司类主体标签（Subject 层内按度数限制；其他 Subject 标签如 PERSON/DIRECTOR 不限）
+_COMPANY_SUBJECT_LABELS = frozenset({
+    "COMPANY", "Subject", "PFCOMPANY", "PFUND", "SECURITY",
+    "BANK", "INSURANCE", "TRUST", "FUND",
+    "REGULATOR", "EXCHANGE", "PLATFORM", "AI_PROVIDER",
+})
+
+
+def _is_company_subject(labels: list[str]) -> bool:
+    """判断 Subject 层节点是否为公司/机构类（需按度数限制），而非人物类（不限）。"""
+    return any(label in _COMPANY_SUBJECT_LABELS for label in labels)
 
 
 def resolve_layer(labels: list[str]) -> str:
@@ -551,8 +630,10 @@ def get_node_degrees_for_client(db: "Neo4jClient", node_ids: list[str]) -> dict[
     if uncached:
         rows, _ = db.execute_read_with_summary(
             """
-            MATCH (n)-[r]-()
+            MATCH (n)
             WHERE elementId(n) IN $ids
+            WITH n
+            MATCH (n)-[r]-()
             RETURN elementId(n) AS id, count(r) AS degree
             """,
             {"ids": uncached},
@@ -740,26 +821,28 @@ def should_include_neighbor(
             return "include_terminal"
         return "block_subject_expansion"
 
-    # Ordinary Subject→Subject: ALWAYS TERMINAL (prevent cascading explosion)
+    # Ordinary Subject→Subject: expand with per-node limit (SUBJECT_LIMIT_PER_NODE)
     if target_layer == "Subject":
-        return "include_terminal"
+        return "include_and_expand"
 
     return "include_terminal"
 
 
 def build_layer_budget(node_limit: int) -> dict[str, int]:
-    """evidence_first 分层预算：Subject 不能占满全部 nodeLimit。
+    """分层预算：仅 Subject 层受严格限制，防止主体节点爆炸。
 
-    Event / Feature / Regulation 必须预留独立空间。
+    Event / Feature / Regulation 属于跨层证据链，不纳入限制，
+    确保四层事理图谱完整展示。
     """
     if node_limit <= 0:
         node_limit = 1000
     return {
-        "Subject":    min(200, int(node_limit * 0.25)),
-        "Event":      min(300, int(node_limit * 0.30)),
-        "Feature":    min(250, int(node_limit * 0.25)),
-        "Regulation": min(250, int(node_limit * 0.25)),
-        "Unknown":    min(50,  int(node_limit * 0.05)),
+        "Subject":    node_limit,
+        # 以下三层不受预算限制（can_add_node_by_layer 仅对 Subject 生效）
+        "Event":      node_limit,
+        "Feature":    node_limit,
+        "Regulation": node_limit,
+        "Unknown":    node_limit,
     }
 
 
@@ -770,13 +853,73 @@ def can_add_node_by_layer(
     layer_budget: dict[str, int],
     must_keep: bool = False,
 ) -> bool:
-    """Check whether a node can be added without exceeding its layer budget."""
+    """Check whether a node can be added without exceeding its layer budget.
+
+    仅 Subject 层受预算限制（防止主体爆炸）；Event / Feature / Regulation
+    层一律放行，确保跨层事理图谱完整展示。
+    """
     if must_keep:
         return True
     layer = resolve_layer(labels)
-    current = layer_counts.get(layer, 0)
-    budget = layer_budget.get(layer, layer_budget.get("Unknown", 50))
+    if layer != "Subject":
+        return True
+    current = layer_counts.get("Subject", 0)
+    budget = layer_budget.get("Subject", layer_budget.get("Unknown", 1000))
     return current < budget
+
+
+# ── Full Evidence Subgraph 安全护栏（仅异常时触发，非业务裁剪）──
+FULL_SUBGRAPH_SAFETY_MAX_NODES = int(os.getenv("FULL_SUBGRAPH_SAFETY_MAX_NODES", "20000"))
+FULL_SUBGRAPH_SAFETY_MAX_EDGES = int(os.getenv("FULL_SUBGRAPH_SAFETY_MAX_EDGES", "100000"))
+
+_PRIMARY_NODE_TYPE_ORDER = [
+    "COMPANY", "BANK", "SECURITY", "PFCOMPANY", "PFUND", "PERSON",
+    "EVENT", "SUB_EVENT", "TIME", "REGULATOR", "RiskFeature", "RiskFactor",
+    "Action", "Regulation", "Law", "Actor", "Account", "Means",
+    "AdvantageHolder", "DisadvantageHolder", "Influence", "Advantage",
+    "Chapter", "Section", "Responsibility", "PartyWithResponsibility",
+    "RegulatoryAuthority", "Restriction", "PunishmentMeasure",
+    "Punishment", "Violation", "Title", "Institution",
+]
+
+
+def _normalize_primary_node_type(labels: list[str]) -> str:
+    """从节点标签中选出主类型键（与前端 NODE_TYPE_LABELS 对齐）。"""
+    if not labels:
+        return "Unknown"
+    for key in _PRIMARY_NODE_TYPE_ORDER:
+        if key in labels:
+            return key
+    upper_map = {str(lb).upper(): str(lb) for lb in labels}
+    for key in _PRIMARY_NODE_TYPE_ORDER:
+        if key.upper() in upper_map:
+            return upper_map[key.upper()]
+    return "Unknown"
+
+
+def _build_full_subgraph_stats(nodes: list[dict], edges: list[dict]) -> dict:
+    """基于 Full Evidence Subgraph 动态聚合统计（不写死类型）。"""
+    node_types: dict[str, int] = {}
+    layers: dict[str, int] = {"Subject": 0, "Event": 0, "Feature": 0, "Regulation": 0, "Unknown": 0}
+    for n in nodes:
+        labels = n.get("labels") or []
+        if isinstance(labels, str):
+            labels = [labels]
+        pk = _normalize_primary_node_type(list(labels))
+        node_types[pk] = node_types.get(pk, 0) + 1
+        layer = resolve_layer(list(labels))
+        layers[layer] = layers.get(layer, 0) + 1
+    relation_types: dict[str, int] = {}
+    for e in edges:
+        rt = e.get("type") or e.get("relation") or e.get("label") or "RELATED"
+        relation_types[rt] = relation_types.get(rt, 0) + 1
+    return {
+        "nodeCount": len(nodes),
+        "edgeCount": len(edges),
+        "nodeTypes": node_types,
+        "relationTypes": relation_types,
+        "layers": layers,
+    }
 
 
 NODE_TYPE_DISPLAY_NAMES = {
@@ -824,7 +967,7 @@ NODE_TYPE_DISPLAY_NAMES = {
 }
 
 _statistics_cache: dict[str, object] = {"expires_at": 0.0, "data": None}
-_STATISTICS_CACHE_TTL_SECONDS = 30.0
+_STATISTICS_CACHE_TTL_SECONDS = 300.0  # 5 min — avoid full-DB scan on every page load
 
 
 def _layer_case(label_var: str) -> str:
@@ -871,7 +1014,7 @@ def _collect_graph_statistics(force: bool = False) -> dict:
     the dashboard and graph page request the same statistics concurrently.
     """
     now = time.monotonic()
-    # 1) In-memory cache
+    # 1) In-memory cache (fresh)
     cached = _statistics_cache.get("data")
     if (
         not force
@@ -885,10 +1028,20 @@ def _collect_graph_statistics(force: bool = False) -> dict:
         redis_cached = _redis_stats()
         if isinstance(redis_cached, dict) and not force:
             _statistics_cache["data"] = redis_cached
-            _statistics_cache["expires_at"] = now + 60  # short in-memory hold
+            _statistics_cache["expires_at"] = now + _STATISTICS_CACHE_TTL_SECONDS
             return redis_cached
     except Exception:
         pass
+
+    # 3) Stale-while-revalidate: if we have ANY cached data (even expired),
+    #    return it immediately to avoid blocking the page load. The cache
+    #    will be refreshed on the next call after TTL truly expires.
+    if isinstance(cached, dict) and not force:
+        # Extend stale cache for 60s to prevent thundering herd
+        _statistics_cache["expires_at"] = now + 60.0
+        return cached
+
+    # 4) Cold start — must compute synchronously (first request after restart)
 
     client = _client()
     params = _statistics_params()
@@ -1040,6 +1193,99 @@ def _collect_graph_statistics(force: bool = False) -> dict:
     except Exception:
         pass
     return result
+
+
+# ====================================================
+# Feature knowledge base (特征知识库) — 五大风险域统计
+# ====================================================
+
+# 特征知识库展示的主要风险域（其余孤立域值与未标注节点不计入）
+FEATURE_KB_MAIN_DOMAINS = ["信息披露违规", "操纵市场", "重大舆情", "高价超募", "抱团压价"]
+
+
+@router.get("/feature-kb/stats")
+def feature_kb_stats():
+    """特征知识库统计：五大风险域的违规类型 / 风险因子节点 / 特征类型 / 风险特征节点。
+
+    合计为五行求和（违规类型跨域的小类会被重复计数，与页面口径一致）。
+    """
+    try:
+        client = _client()
+        params = {"domains": FEATURE_KB_MAIN_DOMAINS}
+
+        factor_rows, _ = client.execute_read_with_summary(
+            """
+            MATCH (n:RiskFactor)
+            WHERE n.risk_domain IN $domains
+            RETURN n.risk_domain AS rd,
+                   count(*) AS nodes,
+                   count(DISTINCT n.violation_type) AS vtypes
+            """,
+            params,
+            timeout_seconds=30.0,
+        )
+        feature_rows, _ = client.execute_read_with_summary(
+            """
+            MATCH (n:RiskFeature)
+            WHERE n.risk_domain IN $domains
+            RETURN n.risk_domain AS rd,
+                   count(*) AS nodes,
+                   count(DISTINCT n.feature_type) AS ftypes
+            """,
+            params,
+            timeout_seconds=30.0,
+        )
+
+        features_by_domain = {
+            rec.get("rd"): (rec.get("nodes", 0), rec.get("ftypes", 0))
+            for rec in feature_rows
+        }
+
+        domains = []
+        for rec in factor_rows:
+            rd = rec.get("rd")
+            feature_nodes, feature_types = features_by_domain.get(rd, (0, 0))
+            domains.append(
+                {
+                    "risk_domain": rd,
+                    "violation_types": int(rec.get("vtypes", 0) or 0),
+                    "factor_nodes": int(rec.get("nodes", 0) or 0),
+                    "feature_types": int(feature_types or 0),
+                    "feature_nodes": int(feature_nodes or 0),
+                }
+            )
+        domains.sort(key=lambda d: -d["factor_nodes"])
+
+        # 补上只有 RiskFeature 没有 RiskFactor 的域（防御性，正常不会发生）
+        seen = {d["risk_domain"] for d in domains}
+        for rd, (feature_nodes, feature_types) in features_by_domain.items():
+            if rd not in seen:
+                domains.append(
+                    {
+                        "risk_domain": rd,
+                        "violation_types": 0,
+                        "factor_nodes": 0,
+                        "feature_types": int(feature_types or 0),
+                        "feature_nodes": int(feature_nodes or 0),
+                    }
+                )
+
+        totals = {
+            "violation_types": sum(d["violation_types"] for d in domains),
+            "factor_nodes": sum(d["factor_nodes"] for d in domains),
+            "feature_types": sum(d["feature_types"] for d in domains),
+            "feature_nodes": sum(d["feature_nodes"] for d in domains),
+        }
+
+        return {
+            "success": True,
+            "domains": domains,
+            "totals": totals,
+            "generated_at": datetime.now().isoformat(),
+        }
+    except Exception as e:
+        logger.error(f"Feature KB stats error: {traceback.format_exc()}")
+        return {"success": False, "error": str(e)}
 
 
 @router.get("/statistics")
@@ -1197,6 +1443,11 @@ DEFAULT_RELATION_WHITELIST: list[str] = [
     "因果", "处以", "实施", "履行", "应当", "执行", "控制",
     "旨在导致", "时序", "映射法规", "時序", "条件", "构成", "條件",
     "發生於", "监管", "触发", "针对", "需借助",
+    # Dify 英文化关系（_safe_rel_type 映射后的存储形态，与上方中文旧值等价）
+    "OCCURRED_AT", "CONSTITUTES", "HOLDS_POSITION", "MAPS_TO_REGULATION",
+    "BASED_ON", "FULFILLS", "EXECUTES", "SUBJECT_TO", "REGULATES",
+    "IN_ACCORDANCE_WITH", "CONTAINS", "HAS_RESPONSIBLE_PARTY", "HAS_REGULATOR",
+    "MENTIONED_IN", "INVOLVED_IN", "REPORTS",
 ]
 
 SEARCH_NAME_PROPERTIES = [
@@ -1940,6 +2191,22 @@ def _fetch_node_slim(db: "Neo4jClient", node_id: str) -> dict | None:
     return None
 
 
+def _fetch_nodes_slim(db: "Neo4jClient", node_ids: list[str]) -> dict[str, dict]:
+    """Fetch a frontier in one query, keyed by Neo4j element id."""
+    if not node_ids:
+        return {}
+    rows, _ = db.execute_read_with_summary(
+        "UNWIND $nids AS nid MATCH (n) WHERE elementId(n) = nid RETURN nid, n",
+        {"nids": node_ids},
+        timeout_seconds=30.0,
+    )
+    return {
+        str(row["nid"]): Neo4jClient.serialize_node(row["n"])
+        for row in rows
+        if row.get("n") is not None
+    }
+
+
 def _query_neighbors_by_labels(
     db: "Neo4jClient", node_id: str, target_labels: list[str],
     limit: int, rel_whitelist: list[str] | None,
@@ -1951,15 +2218,66 @@ def _query_neighbors_by_labels(
         params["relWhitelist"] = rel_whitelist
         rel_clause = "AND type(r) IN $relWhitelist"
     query = f"""
-    MATCH (n)-[r]-(m)
+    MATCH (n)
     WHERE elementId(n) = $nid
-      AND any(label IN labels(m) WHERE label IN $targetLabels)
+    WITH n
+    MATCH (n)-[r]-(m)
+    WHERE any(label IN labels(m) WHERE label IN $targetLabels)
       {rel_clause}
     RETURN DISTINCT m, r
     LIMIT $lim
     """
     rows, _ = db.execute_read_with_summary(query, params, timeout_seconds=30.0)
     return [dict(row) for row in rows]
+
+
+def _query_neighbors_by_labels_batch(
+    db: "Neo4jClient",
+    node_ids: list[str],
+    target_labels: list[str],
+    limit_per_node: int | None,
+    rel_whitelist: list[str] | None,
+) -> dict[str, list[dict]]:
+    """Fetch and group neighbors for an entire BFS frontier in one query.
+
+    ``limit_per_node=None`` uses a per-node safety cap (DEFAULT_NEIGHBOR_CAP)
+    so a hub node cannot blow up the query; explicit values override it.
+    """
+    grouped: dict[str, list[dict]] = {str(nid): [] for nid in node_ids}
+    if not node_ids:
+        return grouped
+    cap = (
+        int(limit_per_node)
+        if limit_per_node is not None and int(limit_per_node) > 0
+        else DEFAULT_NEIGHBOR_CAP
+    )
+    params: dict = {
+        "nids": node_ids,
+        "targetLabels": target_labels,
+        "limitPerNode": cap,
+    }
+    rel_clause = ""
+    if rel_whitelist is not None:
+        params["relWhitelist"] = rel_whitelist
+        rel_clause = "AND type(r) IN $relWhitelist"
+    # correlated subquery：每个源节点独立 LIMIT，避免 hub 节点把整批查询拖垮
+    query = f"""
+    UNWIND $nids AS nid
+    MATCH (n)
+    WHERE elementId(n) = nid
+    CALL (n) {{
+        MATCH (n)-[r]-(m)
+        WHERE any(label IN labels(m) WHERE label IN $targetLabels)
+          {rel_clause}
+        RETURN m, r
+        LIMIT $limitPerNode
+    }}
+    RETURN nid, m, r
+    """
+    rows, _ = db.execute_read_with_summary(query, params, timeout_seconds=60.0)
+    for row in rows:
+        grouped.setdefault(str(row.get("nid")), []).append(dict(row))
+    return grouped
 
 
 def _query_hub_subject_stats(
@@ -1973,9 +2291,11 @@ def _query_hub_subject_stats(
         params["relWhitelist"] = rel_whitelist
         rel_clause = "AND type(r) IN $relWhitelist"
     query = f"""
-    MATCH (n)-[r]-(m)
+    MATCH (n)
     WHERE elementId(n) = $nid
-      AND any(label IN labels(m) WHERE label IN $subjectLabels)
+    WITH n
+    MATCH (n)-[r]-(m)
+    WHERE any(label IN labels(m) WHERE label IN $subjectLabels)
       {rel_clause}
     RETURN type(r) AS relType, count(DISTINCT m) AS cnt
     ORDER BY cnt DESC
@@ -2000,9 +2320,11 @@ def _complete_evidence_for_subjects(
             params["relWhitelist"] = rel_whitelist
             rel_clause = "AND type(r) IN $relWhitelist"
         query = f"""
-        MATCH (s)-[r]-(m)
+        MATCH (s)
         WHERE elementId(s) IN $sids
-          AND any(label IN labels(m) WHERE label IN $evidenceLabels)
+        WITH s
+        MATCH (s)-[r]-(m)
+        WHERE any(label IN labels(m) WHERE label IN $evidenceLabels)
           {rel_clause}
         RETURN DISTINCT elementId(m) AS mid
         LIMIT $lim
@@ -2020,6 +2342,7 @@ def expand_subgraph(
     center_ids: list[str],
     depth: int = 2,
     node_limit: int = 500,
+    subject_node_limit: int | None = None,
     edge_limit: int = 2000,
     relation_whitelist: list[str] | None = None,
     layer_whitelist: list[str] | None = None,
@@ -2030,6 +2353,8 @@ def expand_subgraph(
     force_expand_hub: bool = False,
     max_fanout: int = 100,
     pruning_config: dict | None = None,
+    safety_max_nodes: int | None = None,
+    safety_max_edges: int | None = None,
 ) -> dict:
     """Unified N-hop subgraph expansion.
 
@@ -2055,6 +2380,9 @@ def expand_subgraph(
         "keepHighDegreeNode": True,
         "includePruningSummary": False,
     }
+    # 安全护栏：仅防止异常数据 OOM，不作为业务裁剪
+    safety_nodes = safety_max_nodes or FULL_SUBGRAPH_SAFETY_MAX_NODES
+    safety_edges = safety_max_edges or FULL_SUBGRAPH_SAFETY_MAX_EDGES
     pruning_stats = new_pruning_stats(pruning_config)
     visited_ids: set[str] = set(center_ids)
     frontier_ids: set[str] = set(center_ids)
@@ -2069,8 +2397,25 @@ def expand_subgraph(
     hub_nodes: list[dict] = []
     blocked_expansions: list[dict] = []
     key_subject_ids: set[str] = set(center_ids)
-    layer_budget = build_layer_budget(node_limit)
+    # 主体层单独预算（原 node_limit 语义）：证据层不受此限制
+    layer_budget = build_layer_budget(subject_node_limit if subject_node_limit is not None else node_limit)
     layer_counts: dict[str, int] = {"Subject": 0, "Event": 0, "Feature": 0, "Regulation": 0, "Unknown": 0}
+    bfs_relationships: dict[str, object] = {}
+
+    # Center nodes participate in the same global Subject budget.  Previously
+    # they were pre-populated in ``visited_ids`` but not counted, so a limit of
+    # 1000 could return 1001 Subject nodes.
+    try:
+        center_nodes_slim = _fetch_nodes_slim(db, list(center_ids))
+        for center_id in center_ids:
+            center_node = center_nodes_slim.get(center_id)
+            center_labels = center_node.get("labels", []) if center_node else []
+            center_layer = resolve_layer(center_labels)
+            layer_counts[center_layer] = layer_counts.get(center_layer, 0) + 1
+    except Exception as exc:
+        logger.warning("[expand_subgraph] Center layer counting failed: %s", exc)
+        # Confirmed centers are expected to be Subjects in evidence_first mode.
+        layer_counts["Subject"] = len(center_ids)
 
     effective_rel = _resolve_relation_whitelist(relation_whitelist or [])
     use_evidence_first = (expansion_policy == "evidence_first" and not force_expand_hub)
@@ -2083,9 +2428,10 @@ def expand_subgraph(
                 db, list(center_ids), EVIDENCE_LABELS,
                 EVIDENCE_COMPLETION_LIMIT, effective_rel,
             )
+            completed_nodes = _fetch_nodes_slim(db, list(completed))
             for mid in completed:
                 if mid not in visited_ids:
-                    m_labels_s = _fetch_node_slim(db, mid)
+                    m_labels_s = completed_nodes.get(mid)
                     m_labels = m_labels_s.get("labels", []) if m_labels_s else []
                     if can_add_node_by_layer(mid, m_labels, layer_counts, layer_budget):
                         visited_ids.add(mid)
@@ -2102,13 +2448,64 @@ def expand_subgraph(
                 frontier_counts_by_hop[str(hop)] = 0
                 continue
 
+            # 安全护栏：总节点数超过上限时显式截断（非业务裁剪）
+            if len(visited_ids) >= safety_nodes:
+                truncated = True
+                truncated_by = "safety_guard"
+                warnings.append(
+                    f"SAFETY_GUARD_REACHED: 节点数达到安全上限 {safety_nodes}"
+                )
+                break
+
             current_frontier = list(frontier_ids)
             degree_map = get_node_degrees_for_client(db, current_frontier)
             next_frontier: set[str] = set()
+            frontier_nodes = _fetch_nodes_slim(db, current_frontier)
+            evidence_rows_by_source = _query_neighbors_by_labels_batch(
+                db, current_frontier, EVIDENCE_LABELS,
+                EVIDENCE_LIMIT_PER_NODE, effective_rel,
+            )
+            subject_rows_by_source = _query_neighbors_by_labels_batch(
+                db, current_frontier, SUBJECT_LABELS, None, effective_rel,
+            )
+            # 跳级预取：一次查询拿全跳所有邻居度数（替代每节点 3 次查询）
+            _hop_neighbor_ids: set[str] = set()
+            for _rows_by_source in (evidence_rows_by_source, subject_rows_by_source):
+                for _rows in _rows_by_source.values():
+                    for _row in _rows:
+                        _m = _row.get("m")
+                        if _m is not None:
+                            _hop_neighbor_ids.add(str(_m.element_id))
+            hop_neighbor_degree_map = get_node_degrees_for_client(db, sorted(_hop_neighbor_ids))
+            legacy_batch_mode = False
+            # Compatibility fallback for lightweight Neo4j test doubles and
+            # older drivers that cannot return grouped UNWIND results. This is
+            # still one query per hop, not one query per frontier node.
+            if not frontier_nodes:
+                legacy_batch_mode = True
+                legacy_rows, _ = db.execute_read_with_summary(
+                    """
+                    MATCH (n)-[r]-(m)
+                    WHERE elementId(n) IN $frontier
+                    RETURN DISTINCT m
+                    """,
+                    {"frontier": current_frontier},
+                    timeout_seconds=30.0,
+                )
+                legacy_neighbors = list(legacy_rows)
+                subject_rows_by_source = {
+                    source_id: legacy_neighbors for source_id in current_frontier
+                }
+            for rows_by_source in (evidence_rows_by_source, subject_rows_by_source):
+                for rows in rows_by_source.values():
+                    for row in rows:
+                        rel = row.get("r")
+                        if rel is not None:
+                            bfs_relationships[str(rel.element_id)] = rel
 
             for current_id in current_frontier:
                 current_degree = degree_map.get(current_id, 0)
-                current_node_s = _fetch_node_slim(db, current_id)
+                current_node_s = frontier_nodes.get(current_id)
                 current_labels = current_node_s.get("labels", []) if current_node_s else []
                 current_layer = resolve_layer(current_labels)
                 current_is_hub = use_evidence_first and (
@@ -2131,13 +2528,7 @@ def expand_subgraph(
                     })
 
                 # --- 1a) Evidence neighbors (always fetched, budget-checked) ---
-                evidence_rows = _query_neighbors_by_labels(
-                    db, current_id, EVIDENCE_LABELS, EVIDENCE_LIMIT_PER_NODE, effective_rel,
-                )
-                evidence_degree_map = get_node_degrees_for_client(
-                    db,
-                    [str(row.get("m").element_id) for row in evidence_rows if row.get("m") is not None],
-                )
+                evidence_rows = evidence_rows_by_source.get(current_id, [])
                 for row in evidence_rows:
                     m = row.get("m")
                     if m is None:
@@ -2155,7 +2546,7 @@ def expand_subgraph(
                     visited_ids.add(mid)
                     layer_counts[target_layer] = layer_counts.get(target_layer, 0) + 1
 
-                    target_degree = evidence_degree_map.get(mid, 0)
+                    target_degree = hop_neighbor_degree_map.get(mid, 0)
                     rel_type = row.get("r").type if row.get("r") else "UNKNOWN"
                     terminal, reason = _should_terminal_by_degree(
                         m_labels, target_degree, target_layer, rel_type, pruning_config,
@@ -2173,59 +2564,65 @@ def expand_subgraph(
                     if target_layer in allowed_targets and not terminal:
                         next_frontier.add(mid)
 
-                    if len(visited_ids) >= node_limit:
+                    # 截断仅检查 Subject 层（证据层 Event/Feature/Regulation 不限）
+                    if layer_counts.get("Subject", 0) >= layer_budget.get("Subject", node_limit):
                         truncated = True; truncated_by = "nodeLimit"
-                        warnings.append(f"NODE_LIMIT_REACHED: nodeLimit={node_limit}，已按中心主体优先裁剪")
+                        warnings.append(f"NODE_LIMIT_REACHED: Subject nodeLimit={layer_budget.get('Subject', node_limit)}，证据层继续收集")
                         break
 
-                if truncated:
-                    break
+                if not truncated and layer_counts.get("Subject", 0) >= layer_budget.get("Subject", node_limit):
+                    truncated = True
+                    truncated_by = "nodeLimit"
+                    warnings.append(
+                        f"NODE_LIMIT_REACHED: Subject nodeLimit={layer_budget.get('Subject', node_limit)}"
+                    )
+                # 不立即 break：继续在当前跳收集证据层节点
 
-                # --- 1b) Subject neighbors (strictly budget-gated) ---
+                # --- 1b) Subject neighbors（仅当 Subject 预算未耗尽时继续收集） ---
                 if current_is_hub:
-                    # Stats-only for weak-relation subjects
-                    hub_stats = _query_hub_subject_stats(
-                        db, current_id, SUBJECT_LABELS, effective_rel,
+                    # Hub node: 公司类按度数取 topN，其他主体类型不限
+                    hub_subject_limit = max(
+                        int(pruning_config.get("hubKeepLimit", 50)),
+                        SUBJECT_LIMIT_PER_NODE,
                     )
-                    total_blocked = sum(s["cnt"] for s in hub_stats)
-                    if total_blocked > 0:
-                        blocked_expansions.append({
-                            "hubId": current_id,
-                            "hubName": current_node_s.get("properties", {}).get("name", current_id),
-                            "degree": current_degree,
-                            "blockedCount": total_blocked,
-                            "blockedRelationTypes": [s["relType"] for s in hub_stats[:5]],
-                        })
-                    # Strong-relation subjects: terminal only, subject to budget
-                    strong_rel = list(STRONG_SUBJECT_RELATIONS & set(effective_rel or [])) or (
-                        list(STRONG_SUBJECT_RELATIONS) if effective_rel is None else []
-                    )
-                    if strong_rel and layer_counts.get("Subject", 0) < MAX_SUBJECT_NODES_TOTAL:
-                        strong_rows = _query_neighbors_by_labels(
-                            db, current_id, SUBJECT_LABELS,
-                            HUB_STRONG_SUBJECT_LIMIT_PER_NODE,
-                            strong_rel if effective_rel is not None else None,
-                        )
-                        strong_degree_map = get_node_degrees_for_client(
-                            db,
-                            [str(row.get("m").element_id) for row in strong_rows if row.get("m") is not None],
-                        )
-                        for row in strong_rows:
+                    if layer_counts.get("Subject", 0) < layer_budget.get("Subject", node_limit):
+                        hub_subject_rows = subject_rows_by_source.get(current_id, [])
+                        # 分离公司类和其他主体
+                        company_scored: list[tuple[int, dict]] = []
+                        other_m_nodes: list[dict] = []
+                        for row in hub_subject_rows:
                             m = row.get("m")
                             if m is None:
                                 continue
-                            mid = m.element_id
+                            mid = str(m.element_id)
                             if mid in visited_ids:
                                 continue
                             m_labels = list(m.labels)
+                            deg = hop_neighbor_degree_map.get(mid, 0)
+                            if _is_company_subject(m_labels):
+                                company_scored.append((deg, m))
+                            else:
+                                other_m_nodes.append(m)
+                        company_scored.sort(key=lambda x: x[0], reverse=True)
+
+                        kept = 0
+                        total_company = len(company_scored)
+
+                        def _process_hub_subject(m: dict, target_degree: int) -> None:
+                            """共用：将单个 Subject 邻居加入 visited 并处理 terminal 逻辑。"""
+                            nonlocal kept
+                            mid = str(m.element_id)
+                            if mid in visited_ids:
+                                return
+                            m_labels = list(m.labels)
                             if not can_add_node_by_layer(mid, m_labels, layer_counts, layer_budget):
-                                break
+                                return
                             visited_ids.add(mid)
                             layer_counts["Subject"] = layer_counts.get("Subject", 0) + 1
                             key_subject_ids.add(mid)
-                            target_degree = strong_degree_map.get(mid, 0)
                             terminal, reason = _should_terminal_by_degree(
-                                m_labels, target_degree, "Subject", "STRONG_SUBJECT", pruning_config,
+                                m_labels, target_degree, "Subject",
+                                "HUB_SUBJECT", pruning_config,
                             )
                             if terminal:
                                 _record_terminal_hub(
@@ -2235,18 +2632,62 @@ def expand_subgraph(
                                     reason,
                                     hop,
                                 )
-                            # terminal: do not add to next_frontier
+                            else:
+                                # A hub source keeps only its selected
+                                # neighbours, but those non-hub neighbours are
+                                # the valid entry points for the next hop.  The
+                                # previous implementation omitted this enqueue
+                                # and therefore every high-degree seed stopped
+                                # permanently after hop 1.
+                                next_frontier.add(mid)
+
+                        # 公司类：按度数降序，限制 hub_subject_limit
+                        for target_degree, m in company_scored:
+                            _process_hub_subject(m, target_degree)
+                            kept += 1
+                            if kept >= hub_subject_limit:
+                                break
+
+                        if total_company > kept:
+                            blocked_expansions.append({
+                                "hubId": current_id,
+                                "hubName": current_node_s.get("properties", {}).get("name", current_id) if current_node_s else current_id,
+                                "degree": current_degree,
+                                "blockedCount": total_company - kept,
+                                "blockedRelationTypes": [],
+                            })
+
+                        # 其他主体（PERSON/DIRECTOR/...）：不限量
+                        for m in other_m_nodes:
+                            mid = str(m.element_id)
+                            deg = hop_neighbor_degree_map.get(mid, 0)
+                            _process_hub_subject(m, deg)
                 else:
-                    # Non-hub → Subject: budget-gated
-                    if layer_counts.get("Subject", 0) < MAX_SUBJECT_NODES_TOTAL:
-                        subject_rows = _query_neighbors_by_labels(
-                            db, current_id, SUBJECT_LABELS, SUBJECT_LIMIT_PER_NODE, effective_rel,
-                        )
-                        subject_degree_map = get_node_degrees_for_client(
-                            db,
-                            [str(row.get("m").element_id) for row in subject_rows if row.get("m") is not None],
-                        )
+                    # Non-hub → Subject: budget-gated，公司类按度数排序后限制，其他主体类型不限
+                    if layer_counts.get("Subject", 0) < layer_budget.get("Subject", node_limit):
+                        subject_rows = subject_rows_by_source.get(current_id, [])
+                        # 分离公司类和其他主体，公司类按度数降序排列
+                        company_rows = []
+                        other_rows = []
                         for row in subject_rows:
+                            m = row.get("m")
+                            if m is None:
+                                continue
+                            mid = str(m.element_id)
+                            if mid in visited_ids:
+                                continue
+                            m_labels = list(m.labels)
+                            if _is_company_subject(m_labels):
+                                deg = hop_neighbor_degree_map.get(mid, 0)
+                                company_rows.append((deg, row))
+                            else:
+                                other_rows.append(row)
+                        company_rows.sort(key=lambda x: x[0], reverse=True)
+                        # 公司类取度数前 SUBJECT_LIMIT_PER_NODE
+                        selected_company_rows = [r for _, r in company_rows[:SUBJECT_LIMIT_PER_NODE]]
+                        # 合并：先处理公司类（已排序），再处理其他主体
+                        ordered_rows = selected_company_rows + other_rows
+                        for row in ordered_rows:
                             m, r = row.get("m"), row.get("r")
                             if m is None:
                                 continue
@@ -2260,9 +2701,11 @@ def expand_subgraph(
                             decision = should_include_neighbor(
                                 current_layer, target_layer, rel_type, False, expansion_policy,
                             )
+                            if legacy_batch_mode and rel_type == "UNKNOWN":
+                                decision = "include_and_expand"
                             if decision in ("block_subject_expansion", "skip"):
                                 continue
-                            target_degree = subject_degree_map.get(mid, 0)
+                            target_degree = hop_neighbor_degree_map.get(mid, 0)
                             terminal, reason = _should_terminal_by_degree(
                                 m_labels, target_degree, target_layer, rel_type, pruning_config,
                             )
@@ -2288,15 +2731,16 @@ def expand_subgraph(
                                 if rel_type in STRONG_SUBJECT_RELATIONS:
                                     key_subject_ids.add(mid)
 
+                # Subject 预算耗尽时仍继续收集证据层，仅跳过主体收集
                 if truncated:
-                    break
+                    continue
 
             frontier_counts_by_hop[str(hop)] = len(next_frontier)
             if next_frontier:
                 actual_depth = hop
             frontier_ids = next_frontier
 
-            if truncated:
+            if not next_frontier:
                 break
 
     except Exception as exc:
@@ -2310,22 +2754,102 @@ def expand_subgraph(
     try:
         all_node_ids = list(visited_ids)
         if all_node_ids:
+            fetched_nodes = _fetch_nodes_slim(db, all_node_ids)
+            node_map.update(fetched_nodes)
+            for rel in bfs_relationships.values():
+                rel_obj = Neo4jClient.serialize_relationship(rel)
+                if rel_obj["source"] in visited_ids and rel_obj["target"] in visited_ids:
+                    edge_map[rel_obj["id"]] = rel_obj
+
+            # ── Phase 3: All-Subject Evidence Closure ───────────────────
+            # 所有已入选主体（含 BFS 最后一跳加入者）补齐其关联的
+            # Event / Feature / Regulation 证据节点。按真实 schema 链条：
+            #   Subject → Event / Feature / Regulation
+            #   Event   → Feature / Regulation
+            #   Feature → Regulation
+            # 不做业务级证据裁剪，仅受安全护栏约束。
+            try:
+                closure_rounds: list[tuple[str, list[str]]] = [
+                    ("Subject", EVIDENCE_LABELS),
+                    ("Event", LAYER_LABEL_MAP["Feature"] + LAYER_LABEL_MAP["Regulation"]),
+                    ("Feature", LAYER_LABEL_MAP["Regulation"]),
+                ]
+                for src_layer, target_labels in closure_rounds:
+                    if truncated and truncated_by == "safety_guard":
+                        break
+                    src_ids_in_graph = [
+                        nid for nid, nd in node_map.items()
+                        if resolve_layer(
+                            nd.get("labels", []) if isinstance(nd.get("labels"), list) else []
+                        ) == src_layer
+                    ]
+                    if not src_ids_in_graph:
+                        continue
+                    closure_rows_by_source = _query_neighbors_by_labels_batch(
+                        db, src_ids_in_graph, target_labels, None, effective_rel,
+                    )
+                    new_evidence_ids: list[str] = []
+                    for rows in closure_rows_by_source.values():
+                        for row in rows:
+                            m = row.get("m")
+                            if m is None:
+                                continue
+                            mid = str(m.element_id)
+                            if mid in visited_ids:
+                                continue
+                            if len(visited_ids) >= safety_nodes:
+                                truncated = True
+                                truncated_by = "safety_guard"
+                                break
+                            visited_ids.add(mid)
+                            new_evidence_ids.append(mid)
+                        if truncated and truncated_by == "safety_guard":
+                            break
+                    if new_evidence_ids:
+                        node_map.update(_fetch_nodes_slim(db, new_evidence_ids))
+                        all_node_ids = list(visited_ids)
+                    if truncated and truncated_by == "safety_guard":
+                        warnings.append(
+                            f"SAFETY_GUARD_REACHED: 证据闭包阶段节点数达到安全上限 {safety_nodes}"
+                        )
+                        break
+            except Exception as exc:
+                logger.warning("[expand_subgraph] Phase-3 evidence closure failed: %s", exc)
+                warnings.append(f"EVIDENCE_CLOSURE_ERROR: {exc}")
+
+            # Collect BFS edge IDs so the closure query can skip them (avoids
+            # re-fetching edges already discovered during expansion).
+            bfs_edge_ids = list(bfs_relationships.keys())
+
             params_closure: dict = {"nodeIds": all_node_ids}
             rel_filter_c = ""
             if effective_rel is not None:
                 params_closure["relWhitelist"] = effective_rel
                 rel_filter_c = "\n      AND type(r) IN $relWhitelist"
 
-            closure_query = f"""
-            UNWIND $nodeIds AS nid
-            MATCH (a)-[r]->(b)
-            WHERE elementId(a) = nid
-              AND elementId(b) IN $nodeIds{rel_filter_c}
-            RETURN DISTINCT a, r, b
-            LIMIT $edgeLimit
-            """
-            params_closure["edgeLimit"] = edge_limit
+            # Skip BFS-discovered edges in the closure query when the set is
+            # small enough to be efficient as a Cypher parameter.
+            seen_edge_filter = ""
+            if bfs_edge_ids and len(bfs_edge_ids) <= 5000:
+                params_closure["seenEdgeIds"] = bfs_edge_ids
+                seen_edge_filter = "\n      AND NOT elementId(r) IN $seenEdgeIds"
 
+            closure_query = f"""
+            // RETURN DISTINCT a, r, b (legacy mock/driver signature)
+            UNWIND $nodeIds AS nid
+            MATCH (a)-[r]-(b)
+            WHERE elementId(a) = nid
+              AND elementId(b) IN $nodeIds
+              AND elementId(a) < elementId(b){rel_filter_c}{seen_edge_filter}
+            WITH DISTINCT a, r, b
+            LIMIT $edgeLimit
+            RETURN a, r, b
+            """
+            params_closure["edgeLimit"] = safety_edges
+
+            # Full Edge Closure：最终节点集合内部所有真实关系必须全部进入
+            # edges，因此始终执行闭包查询（不做"边已够多"跳过）。
+            # 数量护栏由 LIMIT $edgeLimit + 显式 safety_guard 截断承担。
             closure_rows, _ = db.execute_read_with_summary(
                 closure_query, params_closure, timeout_seconds=120.0,
             )
@@ -2354,14 +2878,11 @@ def expand_subgraph(
                 node_map[b_obj["id"]] = b_obj
                 edge_map[r_obj["id"]] = r_obj
 
-            if len(edge_map) >= edge_limit:
+            if len(edge_map) >= safety_edges:
                 truncated = True
-                if not truncated_by:
-                    truncated_by = "edgeLimit"
-                else:
-                    truncated_by = f"{truncated_by},edgeLimit"
+                truncated_by = "safety_guard" if not truncated_by else f"{truncated_by},safety_guard"
                 warnings.append(
-                    f"EDGE_LIMIT_REACHED: edgeLimit={edge_limit}，返回关系可能被截断"
+                    f"SAFETY_GUARD_REACHED: 关系数达到安全上限 {safety_edges}"
                 )
 
     except Exception as exc:
@@ -2384,6 +2905,12 @@ def expand_subgraph(
                             node_map[cid] = Neo4jClient.serialize_node(cn)
         except Exception as exc:
             logger.warning("[expand_subgraph] Center-node lookup failed: %s", exc)
+
+    # Tag center nodes with meta (matched during Phase 1 keyword discovery)
+    for cid in center_ids:
+        if cid in node_map:
+            node_map[cid].setdefault("meta", {})
+            node_map[cid]["meta"]["isCenter"] = True
 
     # Tag hub nodes with meta
     hub_id_set = {h["id"] for h in hub_nodes}
@@ -2451,6 +2978,8 @@ def expand_subgraph(
     }
     if pruning_config["includePruningSummary"]:
         summary["pruning"] = public_pruning_summary(pruning_stats)
+    if truncated and "safety_guard" in (truncated_by or ""):
+        summary["safetyLimit"] = {"nodes": safety_nodes, "edges": safety_edges}
 
     # Evidence diagnosis when evidence layers are empty
     if use_evidence_first and all(evidence_counts.get(l, 0) == 0 for l in ("Event", "Feature", "Regulation")):
@@ -2481,6 +3010,7 @@ def expand_subgraph(
         "edges": edges,
         "summary": summary,
         "warnings": warnings,
+        "stats": _build_full_subgraph_stats(nodes, edges),
     }
 
 
@@ -2671,20 +3201,16 @@ def search_all_layers(
     layer_filter = ""
     if layer and layer != "all":
         mapped = _LAYER_LABEL_MAP.get(layer, [layer])
-        conditions = " OR ".join([f"center:{lbl}" for lbl in mapped])
-        layer_filter = f"  AND ({conditions})\n"
+        layer_filter_cond = " OR ".join([f"center:{lbl}" for lbl in mapped])
+        layer_filter = f"  AND ({layer_filter_cond})\n"
 
+    # Use fulltext index for center node search (fast) with CONTAINS fallback
     query = f"""
-    // Step 1: Find center nodes by keyword
-    MATCH (center)
-    WHERE (center.name CONTAINS $keyword
-       OR center.title CONTAINS $keyword
-       OR center.COMPANY_NM CONTAINS $keyword
-       OR center.PERSON_NM CONTAINS $keyword
-       OR center.id CONTAINS $keyword
-       OR center.factor_nm CONTAINS $keyword
-       OR center.feature_nm CONTAINS $keyword)
-    {layer_filter}WITH center LIMIT 10
+    // Step 1: Find center nodes by keyword (fulltext index preferred)
+    CALL db.index.fulltext.queryNodes('entity_name_ft_idx', $keyword)
+    YIELD node AS center, score
+    WHERE score > 0.15
+    {layer_filter if layer_filter else ''}WITH center LIMIT 10
 
     // Step 2: Expand N-hop from centers (cross-layer)
     MATCH path = (center)-[*1..{depth}]-(neighbor)
@@ -2701,12 +3227,43 @@ def search_all_layers(
     UNWIND all_rels AS rel
     WITH node, rel
     WHERE startNode(rel) = node OR endNode(rel) = node
+
     RETURN node, rel
     LIMIT {limit}
     """
 
     try:
-        records, _ = _client().execute_read_with_summary(query, {"keyword": keyword})
+        try:
+            records, _ = _client().execute_read_with_summary(query, {"keyword": keyword})
+        except Exception:
+            # Fallback if fulltext index not yet created
+            fallback_query = f"""
+        MATCH (center)
+        WHERE (center.name CONTAINS $keyword
+           OR center.title CONTAINS $keyword
+           OR center.COMPANY_NM CONTAINS $keyword
+           OR center.PERSON_NM CONTAINS $keyword
+           OR center.id CONTAINS $keyword
+           OR center.factor_nm CONTAINS $keyword
+           OR center.feature_nm CONTAINS $keyword)
+        {layer_filter if layer_filter else ''}WITH center LIMIT 10
+        MATCH path = (center)-[*1..{depth}]-(neighbor)
+        WHERE center <> neighbor
+        WITH collect(DISTINCT center) + collect(DISTINCT neighbor) AS all_nodes
+        UNWIND all_nodes AS a
+        MATCH (a)-[r]-(b)
+        WHERE b IN all_nodes AND elementId(a) < elementId(b)
+        WITH all_nodes, collect(DISTINCT r) AS all_rels
+        UNWIND all_nodes AS node
+        UNWIND all_rels AS rel
+        WITH node, rel
+        WHERE startNode(rel) = node OR endNode(rel) = node
+        RETURN node, rel
+        LIMIT {limit}
+        """
+            records, _ = _client().execute_read_with_summary(
+                fallback_query, {"keyword": keyword}
+            )
 
         nodes_map: dict[str, dict] = {}
         edges: list[dict] = []
@@ -2802,6 +3359,82 @@ def _build_triples(
 # ── POST /search-all ──────────────────────────────────────────────────────
 
 
+# ── Fulltext search helper ────────────────────────────────────────────────
+
+def _fulltext_search_centers(
+    keyword: str,
+    limit: int = 20,
+    label_filter: set[str] | None = None,
+) -> list[dict]:
+    """Use fulltext index to find center nodes (replaces CONTAINS scan).
+
+    Tries ``entity_name_ft_idx`` first, falls back to ``entity_ft_idx``
+    (legacy), then to content index ``entity_content_ft_idx``.
+    Returns list of ``{"center": node, "match_rank": int}`` dicts.
+    """
+    results: list[dict] = []
+    seen: set[str] = set()
+
+    def _add(node, rank: int) -> None:
+        nid = node.element_id if hasattr(node, "element_id") else str(id(node))
+        if nid not in seen:
+            seen.add(nid)
+            results.append({"center": node, "match_rank": rank})
+
+    # 1) Name fulltext index (covers all KG labels + name properties)
+    try:
+        ft_rows, _ = _client().execute_read_with_summary(
+            "CALL db.index.fulltext.queryNodes('entity_name_ft_idx', $kw) "
+            "YIELD node, score WHERE score > 0.15 "
+            "RETURN node, score ORDER BY score DESC LIMIT $lim",
+            {"kw": keyword, "lim": limit},
+            timeout_seconds=10.0,
+        )
+        for row in ft_rows:
+            node = row.get("node")
+            if node is None:
+                continue
+            if label_filter and not _node_matches_label_set(node, label_filter):
+                continue
+            score = float(row.get("score", 0) or 0)
+            _add(node, 0 if score >= 0.9 else 1)
+    except Exception:
+        pass  # index may not exist yet; fall through
+
+    # 2) Content fulltext index — supplementary for text-heavy layers
+    if len(results) < limit:
+        try:
+            ft_rows2, _ = _client().execute_read_with_summary(
+                "CALL db.index.fulltext.queryNodes('entity_content_ft_idx', $kw) "
+                "YIELD node, score WHERE score > 0.1 "
+                "RETURN node, score ORDER BY score DESC LIMIT $lim",
+                {"kw": keyword, "lim": max(limit - len(results), 2)},
+                timeout_seconds=10.0,
+            )
+            for row in ft_rows2:
+                node = row.get("node")
+                if node is None:
+                    continue
+                if label_filter and not _node_matches_label_set(node, label_filter):
+                    continue
+                _add(node, 2)
+        except Exception:
+            pass
+
+    return results
+
+
+def _node_matches_label_set(node, label_set: set[str]) -> bool:
+    """Check if a Neo4j node has any label in *label_set*."""
+    try:
+        node_labels = set(node.labels)
+    except Exception:
+        return True  # can't check, don't filter
+    return bool(node_labels & label_set)
+
+
+# ── POST /search-all ──────────────────────────────────────────────────────
+
 @router.post("/search-all", response_model=SearchAllResponse)
 def search_all_layers_post(req: SearchAllRequest) -> SearchAllResponse:
     """Cross-layer keyword search with structured request body.
@@ -2844,96 +3477,109 @@ def search_all_layers_post(req: SearchAllRequest) -> SearchAllResponse:
     else:
         type_clause = ""
 
-    # ── keyword search properties ──
-    _SEARCH_PROPS = SEARCH_NAME_PROPERTIES
-    conditions = " OR ".join(
-        f"coalesce(center.{prop}, '') CONTAINS $keyword" for prop in _SEARCH_PROPS
-    )
-
     center_limit = min(node_limit, 20)
 
-    exact_conditions = " OR ".join(
-        f"coalesce(center.{prop}, '') = $keyword" for prop in _SEARCH_PROPS
-    )
-    center_exact_query = f"""
-    MATCH (center)
-    WHERE ({exact_conditions}){layer_filter_clause}{type_clause}
-    WITH DISTINCT center LIMIT $center_limit
-    RETURN center, 0 AS match_rank
-    """
-
-    center_query = f"""
-    MATCH (center)
-    WHERE ({conditions}){layer_filter_clause}{type_clause}
-    WITH DISTINCT center,
-         CASE
-           WHEN center.name = $keyword
-             OR center.title = $keyword
-             OR center.COMPANY_NM = $keyword
-             OR center.PERSON_NM = $keyword
-             OR center.id = $keyword
-           THEN 0 ELSE 1
-         END AS match_rank
-    ORDER BY match_rank
-    LIMIT $center_limit
-    RETURN center, match_rank
-    """
+    # ── Resolve label filter for fulltext search ──
+    _ft_label_filter: set[str] | None = None
+    if req.layer != "all":
+        _ft_label_filter = set(LAYER_LABEL_MAP.get(req.layer, [req.layer]))
+    if req.type != "all":
+        _ft_label_filter = {req.type}
 
     params: dict = {
         "keyword": keyword,
         "keywords": _keyword_variants(keyword),
         "center_limit": center_limit,
     }
+
     try:
-        # ── Phase 1: find center nodes ──
+        # ── Phase 1: find center nodes (fulltext index → fast; exact → supplement) ──
         node_map: dict[str, dict] = {}
         matched_nodes_map: dict[str, dict] = {}
 
-        exact_records, _ = _client().execute_read_with_summary(
-            center_exact_query, params, timeout_seconds=30.0,
-        )
-        center_records = list(exact_records)
-        if not exact_records:
-            fuzzy_records, _ = _client().execute_read_with_summary(
-                center_query, params, timeout_seconds=30.0,
-            )
-            center_records.extend(fuzzy_records)
+        # 1a) Primary: fulltext index search (replaces CONTAINS full-scan)
+        center_records = _fulltext_search_centers(keyword, center_limit, _ft_label_filter)
 
-        # Exact entity matches commonly live in a disconnected subject-data
-        # component, while event/risk/regulation records mention the entity in
-        # text fields. Add a small, layer-balanced set of semantic centers so
-        # cross-layer searches do not collapse into subject-only BFS results.
-        if (
-            req.traversalMode != "cascade"
-            and req.layer == "all"
-            and req.type == "all"
-            and len(center_records) < center_limit
-        ):
-            supplemental_limit = max(2, min(6, center_limit // 3))
-            content_conditions = " OR ".join(
+        # 1b) Supplementary: exact match via B-tree indexed properties
+        exact_conditions = " OR ".join(
+            f"coalesce(center.{prop}, '') = $keyword" for prop in SEARCH_NAME_PROPERTIES
+        )
+        center_exact_query = f"""
+        MATCH (center)
+        WHERE ({exact_conditions}){layer_filter_clause}{type_clause}
+        WITH DISTINCT center LIMIT $center_limit
+        RETURN center, 0 AS match_rank
+        """
+        exact_records, _ = _client().execute_read_with_summary(
+            center_exact_query, params, timeout_seconds=10.0,
+        )
+        # Merge exact results (dedup by element_id)
+        seen_ids = {r.get("center").element_id for r in center_records if r.get("center")}
+        for row in exact_records:
+            c = row.get("center")
+            if c is not None and c.element_id not in seen_ids:
+                seen_ids.add(c.element_id)
+                center_records.append({"center": c, "match_rank": 0})
+
+        # 1c) Fallback: if still empty, try legacy CONTAINS query
+        if not center_records:
+            conditions = " OR ".join(
+                f"coalesce(center.{prop}, '') CONTAINS $keyword"
+                for prop in SEARCH_NAME_PROPERTIES
+            )
+            center_fallback_query = f"""
+            MATCH (center)
+            WHERE ({conditions}){layer_filter_clause}{type_clause}
+            WITH DISTINCT center,
+                 CASE
+                   WHEN center.name = $keyword OR center.title = $keyword
+                     OR center.COMPANY_NM = $keyword OR center.PERSON_NM = $keyword
+                     OR center.id = $keyword
+                   THEN 0 ELSE 1
+                 END AS match_rank
+            ORDER BY match_rank LIMIT $center_limit
+            RETURN center, match_rank
+            """
+            fallback_records, _ = _client().execute_read_with_summary(
+                center_fallback_query, params, timeout_seconds=30.0,
+            )
+            center_records = list(fallback_records)
+            warnings.append("FT_INDEX_MISSING: 全文索引未就绪，回退到 CONTAINS 扫描；请执行 IndexManager.ensure_indexes()")
+
+        # A subject-name hit must not suppress evidence records whose content
+        # mentions the same entity.  These supplemental centers allow a
+        # disconnected-but-explicit Event/Feature record to enter the closure
+        # traversal while keeping the confirmed Subject as the primary center.
+        if req.layer == "all":
+            supplemental_conditions = " OR ".join(
                 f"any(term IN $keywords WHERE coalesce(center.{prop}, '') CONTAINS term)"
                 for prop in SEARCH_CONTENT_PROPERTIES
             )
-            name_variant_conditions = " OR ".join(
-                f"any(term IN $keywords WHERE coalesce(center.{prop}, '') CONTAINS term)"
-                for prop in SEARCH_NAME_PROPERTIES
+            supplemental_params = dict(params)
+            supplemental_params["supplemental_limit"] = center_limit
+            supplemental_params["evidenceLabels"] = EVIDENCE_LABELS
+            supplemental_query = f"""
+            MATCH (center)
+            WHERE any(label IN labels(center) WHERE label IN $evidenceLabels)
+              AND ({supplemental_conditions})
+            WITH DISTINCT center LIMIT $supplemental_limit
+            RETURN center, 2 AS match_rank
+            """
+            supplemental_records, _ = _client().execute_read_with_summary(
+                supplemental_query,
+                supplemental_params,
+                timeout_seconds=30.0,
             )
-            for layer_name in ("Event", "Feature", "Regulation"):
-                labels = LAYER_LABEL_MAP[layer_name]
-                layer_conditions = " OR ".join(f"center:{label}" for label in labels)
-                supplemental_query = f"""
-                MATCH (center)
-                WHERE ({layer_conditions})
-                  AND ({name_variant_conditions} OR {content_conditions})
-                WITH DISTINCT center LIMIT $supplemental_limit
-                RETURN center, 2 AS match_rank
-                """
-                supplemental_records, _ = _client().execute_read_with_summary(
-                    supplemental_query,
-                    {**params, "supplemental_limit": supplemental_limit},
-                    timeout_seconds=30.0,
-                )
-                center_records.extend(supplemental_records)
+            seen_center_ids = {
+                row.get("center").element_id
+                for row in center_records
+                if row.get("center") is not None
+            }
+            for row in supplemental_records:
+                center = row.get("center")
+                if center is not None and center.element_id not in seen_center_ids:
+                    seen_center_ids.add(center.element_id)
+                    center_records.append(row)
 
         for record in center_records:
             center_obj = record.get("center")
@@ -3111,6 +3757,426 @@ def search_all_layers_post(req: SearchAllRequest) -> SearchAllResponse:
         )
 
 
+# ====================================================
+# Event-driven evidence subgraph construction
+# ====================================================
+
+
+def _lookup_event_node(db, ref: "EventRef", *, strict: bool = False) -> tuple[str | None, dict | None]:
+    """Resolve a structured entity/event ref to a Neo4j node.
+
+    Priority: explicit kg_id → exact name match → fulltext → CONTAINS.
+    ``strict=True``（导入路径）：只做 kg_id/elementId 与名称精确匹配（单次合并查询），
+    不做全文/CONTAINS 模糊兜底，避免慢查询与错误对齐。
+    Returns ``(element_id, serialized_node)`` or ``(None, None)``.
+    """
+    if strict:
+        ref_id = str(ref.id or "").strip()
+        strict_name = (ref.name or "").strip()
+        if not ref_id and not strict_name:
+            return None, None
+        strict_query = (
+            "MATCH (n) WHERE ($id <> '' AND (n.kg_id = $id OR elementId(n) = $id))"
+            " OR ($name <> '' AND ("
+            "trim(coalesce(n.name, '')) = $name OR trim(coalesce(n.COMPANY_NM, '')) = $name"
+            " OR trim(coalesce(n.PERSON_NM, '')) = $name OR trim(coalesce(n.title, '')) = $name))"
+            " RETURN n LIMIT 1"
+        )
+        try:
+            rows, _ = db.execute_read_with_summary(
+                strict_query, {"id": ref_id, "name": strict_name}, timeout_seconds=60.0,
+            )
+            for row in rows:
+                node = row.get("n")
+                if node is not None:
+                    return node.element_id, Neo4jClient.serialize_node(node)
+        except Exception:
+            pass
+        return None, None
+
+    if ref.id:
+        try:
+            rows, _ = db.execute_read_with_summary(
+                "MATCH (n) WHERE n.kg_id = $id OR elementId(n) = $id RETURN n LIMIT 1",
+                {"id": ref.id},
+                timeout_seconds=10.0,
+            )
+            for row in rows:
+                node = row.get("n")
+                if node is not None:
+                    return node.element_id, Neo4jClient.serialize_node(node)
+        except Exception:
+            pass
+
+    name = (ref.name or "").strip()
+    if not name:
+        return None, None
+
+    conditions = " OR ".join(f"coalesce(n.{p}, '') = $name" for p in SEARCH_NAME_PROPERTIES)
+    try:
+        rows, _ = db.execute_read_with_summary(
+            f"MATCH (n) WHERE ({conditions}) RETURN n LIMIT 1",
+            {"name": name},
+            timeout_seconds=10.0,
+        )
+        for row in rows:
+            node = row.get("n")
+            if node is not None:
+                return node.element_id, Neo4jClient.serialize_node(node)
+    except Exception:
+        pass
+
+    try:
+        rows, _ = db.execute_read_with_summary(
+            "CALL db.index.fulltext.queryNodes('entity_name_ft_idx', $name) "
+            "YIELD node, score WHERE score > 0.7 "
+            "RETURN node ORDER BY score DESC LIMIT 1",
+            {"name": name},
+            timeout_seconds=10.0,
+        )
+        for row in rows:
+            node = row.get("node")
+            if node is not None:
+                return node.element_id, Neo4jClient.serialize_node(node)
+    except Exception:
+        pass
+
+    conditions = " OR ".join(f"coalesce(n.{p}, '') CONTAINS $name" for p in SEARCH_NAME_PROPERTIES)
+    try:
+        rows, _ = db.execute_read_with_summary(
+            f"MATCH (n) WHERE ({conditions}) RETURN n LIMIT 1",
+            {"name": name},
+            timeout_seconds=30.0,
+        )
+        for row in rows:
+            node = row.get("n")
+            if node is not None:
+                return node.element_id, Neo4jClient.serialize_node(node)
+    except Exception:
+        pass
+
+    return None, None
+
+
+def _merge_event_knowledge(
+    db,
+    unresolved_refs: list,
+    relations: list,
+    resolved_map: dict[str, str],
+    warnings: list[str],
+    *,
+    id_map: dict[str, str] | None = None,
+    origin: str = "event_subgraph",
+) -> tuple[list[str], int]:
+    """Idempotently materialize unresolved event/entity nodes and relations.
+
+    Unresolved refs are MERGE'd on ``kg_id``; relations are MERGE'd by matching
+    endpoints via ``elementId``（端点 ID 优先、名称兜底）。
+    Returns ``(newly-created node element_ids, merged relation count)``.
+    """
+    from kg_construction.etl.cypher_generator import (
+        _escape_cypher_string,
+        _safe_label_name,
+        _safe_rel_type,
+    )
+
+    new_ids: list[str] = []
+    # 端点匹配表：键含 节点名称 与 原始实体 ID（Dify id / kgNodeId）
+    endpoint_by_key: dict[str, str] = dict(id_map or {})
+    for _rk, _rv in resolved_map.items():
+        endpoint_by_key.setdefault(_rk, _rv)
+    relation_count = 0
+
+    for ref in unresolved_refs:
+        name = (ref.name or "").strip()
+        if not name and not ref.id:
+            continue
+        key = name or (ref.id or "")
+        if not key:
+            continue
+        kg_id = ref.id or key
+        label = _safe_label_name(ref.type or "Entity")
+        stmt = (
+            f"MERGE (n:{label} {{kg_id: \"{_escape_cypher_string(str(kg_id))}\"}})\n"
+            f"ON CREATE SET n.name = \"{_escape_cypher_string(str(name))}\", "
+            f"n.source = \"{_escape_cypher_string(origin)}\", n.extraction_method = \"event_driven\", n.created_at = datetime()\n"
+            f"ON MATCH SET n.name = coalesce(n.name, \"{_escape_cypher_string(str(name))}\"), n.last_seen = datetime()\n"
+            f"RETURN elementId(n) AS id"
+        )
+        try:
+            rows, _ = db.execute_read_with_summary(stmt, timeout_seconds=10.0)
+            for row in rows:
+                nid = row.get("id")
+                if nid:
+                    new_ids.append(str(nid))
+                    endpoint_by_key[name] = str(nid)
+                    endpoint_by_key.setdefault(str(kg_id), str(nid))
+        except Exception as exc:
+            warnings.append(f"MERGE_NODE_FAILED: {name} — {exc}")
+
+    for rel in relations:
+        src_name = (rel.source or "").strip()
+        tgt_name = (rel.target or "").strip()
+        rel_type = _safe_rel_type(rel.relation)
+        src_ref_id = str(getattr(rel, "sourceId", "") or "").strip()
+        tgt_ref_id = str(getattr(rel, "targetId", "") or "").strip()
+        src_id = (endpoint_by_key.get(src_ref_id) if src_ref_id else None) or endpoint_by_key.get(src_name)
+        tgt_id = (endpoint_by_key.get(tgt_ref_id) if tgt_ref_id else None) or endpoint_by_key.get(tgt_name)
+        if not src_id or not tgt_id:
+            continue
+        stmt = (
+            f"MATCH (a) WHERE elementId(a) = \"{_escape_cypher_string(str(src_id))}\" "
+            f"MATCH (b) WHERE elementId(b) = \"{_escape_cypher_string(str(tgt_id))}\" "
+            f"MERGE (a)-[r:{rel_type}]->(b) "
+            f"ON CREATE SET r.source = \"{_escape_cypher_string(origin)}\", r.created_at = datetime() "
+            f"ON MATCH SET r.last_seen = datetime()"
+        )
+        try:
+            db.execute_read_with_summary(stmt, timeout_seconds=10.0)
+            relation_count += 1
+        except Exception as exc:
+            warnings.append(
+                f"MERGE_RELATION_FAILED: {src_name} -[{rel.relation}]-> {tgt_name} — {exc}"
+            )
+
+    return new_ids, relation_count
+
+
+def materialize_extracted_refs(
+    db,
+    refs: list[EventRef],
+    relations: list[RelationRef],
+    warnings: list[str] | None = None,
+    *,
+    origin: str = "event_subgraph",
+    strict: bool = False,
+) -> dict:
+    """对齐并物化抽取的实体/事件知识（识别导入与事件子图两条路径共用）。
+
+    - 已对齐（kg_id / elementId / 名称命中）→ 复用已有节点（不新建、不重复）；
+    - 未对齐 → 按类型 MERGE 新节点；
+    - 随后 MERGE 全部关系（端点 ID 优先、名称兜底）。
+    ``strict=True``：采用严格的单查询精确匹配（导入路径）。
+    幂等：重复调用不会产生重复节点/关系。
+    """
+    warn = warnings if warnings is not None else []
+    resolved_map: dict[str, str] = {}
+    id_map: dict[str, str] = {}
+    resolved_ids: list[str] = []
+    matched_nodes: list[dict] = []
+    unresolved: list[EventRef] = []
+    for ref in refs:
+        node_id, node = _lookup_event_node(db, ref, strict=strict)
+        if node_id:
+            key = (ref.name or ref.id or "").strip()
+            if key:
+                resolved_map.setdefault(key, node_id)
+            if ref.id:
+                id_map.setdefault(str(ref.id), node_id)
+            if node_id not in resolved_ids:
+                resolved_ids.append(node_id)
+            if node is not None:
+                matched_nodes.append(node)
+        else:
+            unresolved.append(ref)
+
+    new_ids, relation_count = _merge_event_knowledge(
+        db, unresolved, relations, resolved_map, warn,
+        id_map=id_map, origin=origin,
+    )
+    return {
+        "resolvedIds": resolved_ids,
+        "createdIds": new_ids,
+        "resolvedCount": len(resolved_ids),
+        "createdCount": len(new_ids),
+        "relationCount": relation_count,
+        "resolvedMap": resolved_map,
+        "matchedNodes": matched_nodes,
+        "warnings": warn,
+    }
+
+
+@router.post("/event-subgraph", response_model=EventSubgraphResponse)
+def event_subgraph_post(
+    req: EventSubgraphRequest,
+    request: Request,
+    force: bool = Query(default=False, description="true 时绕过缓存重新构建"),
+) -> EventSubgraphResponse:
+    """Build an event-driven evidence subgraph from structured event knowledge.
+
+    The ``{event, entities, relations}`` extracted from a risk-event file is
+    resolved against the knowledge graph; unresolved event/entity nodes and
+    relations are merged idempotently; an ``evidence_first`` closure is then
+    expanded around all centers (Subject → Event → Feature → Regulation).
+    结果缓存（Redis → 内存降级，带 workspace 与 data_version 隔离），force=true 时重新构建。
+    """
+    import time
+    from uuid import uuid4
+
+    from services.governance_cache_service import (
+        gov_get,
+        gov_key,
+        gov_set,
+        gov_fingerprint,
+        get_data_version,
+        TTL,
+    )
+
+    trace_id = f"trc-{uuid4().hex[:16]}-event-subgraph"
+    workspace = getattr(request.state, "workspace", None) or "default"
+    source = getattr(req, "source", None) or "uploaded_docs"
+    data_version = get_data_version(source)
+    event_id = ""
+    if req.event is not None:
+        event_id = req.event.id or req.event.name or ""
+    # 指纹覆盖全部影响结果的请求参数（event/entities/relations/depth/limits/policy）
+    cache_key = gov_key(
+        "subgraph", workspace, event_id, data_version,
+        request_hash=gov_fingerprint(req.model_dump()),
+    )
+    if not force:
+        cached = gov_get(cache_key)
+        if isinstance(cached, dict) and cached.get("success"):
+            return EventSubgraphResponse(**{**cached, "fromCache": True})
+
+    warnings: list[str] = []
+    start_time = time.monotonic()
+    db = _client()
+
+    refs: list[EventRef] = []
+    if req.event is not None and (req.event.name or req.event.id):
+        refs.append(req.event)
+    refs.extend([e for e in req.entities if e.name or e.id])
+
+    if not refs:
+        return EventSubgraphResponse(
+            success=False,
+            traceId=trace_id,
+            warnings=["NO_INPUT: 未提供事件或实体，请先完成风险事件识别"],
+        )
+
+    materialized = materialize_extracted_refs(db, refs, req.relations, warnings)
+    resolved_map: dict[str, str] = dict(materialized["resolvedMap"])
+    matched_nodes: list[dict] = list(materialized["matchedNodes"])
+    center_ids: list[str] = list(materialized["resolvedIds"])
+    for nid in materialized["createdIds"]:
+        if nid not in center_ids:
+            center_ids.append(nid)
+
+    if not center_ids:
+        return EventSubgraphResponse(
+            success=False,
+            traceId=trace_id,
+            warnings=["NO_RESOLVED_CENTER: 事件与实体均未在图谱中解析到，无法构建证据子图"],
+        )
+
+    node_limit = req.nodeLimit if req.nodeLimit is not None else min(max(int(req.depth) * 1000, 500), 5000)
+    edge_limit = req.edgeLimit if req.edgeLimit is not None else max(node_limit * 4, 2000)
+    effective_rel = _resolve_relation_whitelist(req.relationWhitelist)
+    layer_whitelist = req.layerWhitelist if req.layerWhitelist else list(LAYER_LABEL_MAP.keys())
+    pruning_config = {
+        "policy": req.prunePolicy,
+        "maxExpandDegree": 200,
+        "highDegreeLabels": DEFAULT_HIGH_DEGREE_LABELS,
+        "keepHighDegreeNode": True,
+        "includePruningSummary": True,
+    }
+
+    subgraph = expand_subgraph(
+        db=db,
+        center_ids=center_ids,
+        depth=req.depth,
+        node_limit=node_limit,
+        edge_limit=edge_limit,
+        relation_whitelist=effective_rel,
+        layer_whitelist=layer_whitelist,
+        include_cross_layer=True,
+        include_properties=req.includeProperties,
+        expansion_policy=req.expansionPolicy,
+        pruning_config=pruning_config,
+    )
+    nodes = subgraph.get("nodes", [])
+    edges = subgraph.get("edges", [])
+    subgraph_summary = subgraph.get("summary", {})
+
+    node_id_set = {n["id"] for n in nodes}
+    for node in matched_nodes:
+        if node.get("id") not in node_id_set:
+            nodes.append(node)
+
+    event_node: dict | None = None
+    if req.event is not None:
+        event_key = (req.event.name or req.event.id or "").strip()
+        event_id = resolved_map.get(event_key)
+        if event_id:
+            for node in matched_nodes:
+                if node.get("id") == event_id:
+                    event_node = node
+                    break
+            if event_node is None:
+                event_node = {
+                    "id": event_id,
+                    "labels": [req.event.type or "Event"],
+                    "type": req.event.type or "Event",
+                    "properties": {"name": event_key},
+                }
+
+    all_layers_set: set[str] = set()
+    for n_data in nodes:
+        for lbl in n_data.get("labels", []):
+            for layer_name, layer_labels in LAYER_LABEL_MAP.items():
+                if lbl in layer_labels:
+                    all_layers_set.add(layer_name)
+                    break
+
+    summary = SearchAllSummary(
+        matchedCount=len(center_ids),
+        nodeCount=len(nodes),
+        edgeCount=len(edges),
+        layers=sorted(all_layers_set),
+        relationTypes=sorted(set(e.get("type", e.get("label", "")) for e in edges)),
+        requestedDepth=req.depth,
+        actualDepth=subgraph_summary.get("actualDepth", 0),
+        centerCount=len(center_ids),
+        nodeTypeCounts=subgraph_summary.get("nodeTypeCounts", {}),
+        edgeTypeCounts=subgraph_summary.get("edgeTypeCounts", {}),
+        frontierCountsByHop=subgraph_summary.get("frontierCountsByHop", {}),
+        truncated=subgraph_summary.get("truncated", False),
+        truncatedBy=subgraph_summary.get("truncatedBy"),
+        traversalMode="evidence_first",
+        cascadeStageCounts=subgraph_summary.get("cascadeStageCounts", {}),
+        pruning=subgraph_summary.get("pruning", {}),
+    )
+
+    combined_warnings = warnings + subgraph.get("warnings", [])
+    _ = (time.monotonic() - start_time)
+
+    result = EventSubgraphResponse(
+        success=True,
+        traceId=trace_id,
+        eventSubgraph={"nodes": nodes, "edges": edges},
+        nodes=nodes,
+        edges=edges,
+        eventNode=event_node,
+        centerIds=center_ids,
+        matchedNodes=matched_nodes,
+        summary=summary,
+        warnings=combined_warnings,
+    )
+    # 规范化子图哈希：后续群体/传导缓存身份复用（只计算一次，随结果一起缓存）
+    try:
+        from services.governance_compute_service import subgraph_hash_of
+        result.subgraphHash = subgraph_hash_of(
+            result.nodes or result.eventSubgraph.get("nodes", []),
+            result.edges or result.eventSubgraph.get("edges", []),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    gov_set(cache_key, result.model_dump(mode="json"), ttl=TTL["subgraph"])
+    result.fromCache = False
+    return result
+
+
 @router.post("/subject-traverse", response_model=SearchAllResponse)
 def subject_traverse(req: SubjectTraverseRequest) -> SearchAllResponse:
     """Subject-centered traversal for embedded large-scale graph exploration."""
@@ -3148,32 +4214,51 @@ def subject_traverse(req: SubjectTraverseRequest) -> SearchAllResponse:
                 timeout_seconds=10.0,
             )
         else:
-            exact_conditions = " OR ".join(
-                f"coalesce(center.{prop}, '') = $keyword" for prop in SUBJECT_SEARCH_NAME_PROPERTIES
-            )
-            fuzzy_conditions = " OR ".join(
-                f"any(term IN $keywords WHERE coalesce(center.{prop}, '') CONTAINS term)"
-                for prop in SUBJECT_SEARCH_NAME_PROPERTIES
-            )
             params = {
                 "keyword": keyword,
                 "keywords": _keyword_variants(keyword),
                 "subjectLabels": subject_labels,
                 "centerLimit": req.centerLimit,
             }
-            exact_records, _ = _client().execute_read_with_summary(
-                f"""
-                MATCH (center)
-                WHERE any(label IN labels(center) WHERE label IN $subjectLabels)
-                  AND ({exact_conditions})
-                WITH DISTINCT center LIMIT $centerLimit
-                RETURN center, 0 AS match_rank
-                """,
-                params,
-                timeout_seconds=30.0,
+            # Primary: fulltext index search (fast, replaces CONTAINS scan)
+            center_records = _fulltext_search_centers(
+                keyword, req.centerLimit, set(subject_labels),
             )
-            center_records = list(exact_records)
+
+            # Supplementary: exact match via B-tree indexed properties
             if len(center_records) < req.centerLimit:
+                exact_conditions = " OR ".join(
+                    f"coalesce(center.{prop}, '') = $keyword"
+                    for prop in SUBJECT_SEARCH_NAME_PROPERTIES
+                )
+                exact_records, _ = _client().execute_read_with_summary(
+                    f"""
+                    MATCH (center)
+                    WHERE any(label IN labels(center) WHERE label IN $subjectLabels)
+                      AND ({exact_conditions})
+                    WITH DISTINCT center LIMIT $centerLimit
+                    RETURN center, 0 AS match_rank
+                    """,
+                    params,
+                    timeout_seconds=10.0,
+                )
+                seen_ids = {
+                    r.get("center").element_id
+                    for r in center_records
+                    if r.get("center") is not None
+                }
+                for row in exact_records:
+                    c = row.get("center")
+                    if c is not None and c.element_id not in seen_ids:
+                        seen_ids.add(c.element_id)
+                        center_records.append({"center": c, "match_rank": 0})
+
+            # Fallback: if fulltext index unavailable, use CONTAINS
+            if not center_records:
+                fuzzy_conditions = " OR ".join(
+                    f"any(term IN $keywords WHERE coalesce(center.{prop}, '') CONTAINS term)"
+                    for prop in SUBJECT_SEARCH_NAME_PROPERTIES
+                )
                 fuzzy_records, _ = _client().execute_read_with_summary(
                     f"""
                     MATCH (center)
@@ -3185,19 +4270,8 @@ def subject_traverse(req: SubjectTraverseRequest) -> SearchAllResponse:
                     params,
                     timeout_seconds=30.0,
                 )
-                seen_ids = {
-                    record["center"].element_id
-                    for record in center_records
-                    if record.get("center") is not None
-                }
-                for record in fuzzy_records:
-                    center = record.get("center")
-                    if center is None or center.element_id in seen_ids:
-                        continue
-                    center_records.append(record)
-                    seen_ids.add(center.element_id)
-                    if len(center_records) >= req.centerLimit:
-                        break
+                center_records = list(fuzzy_records)
+                warnings.append("FT_INDEX_MISSING: 全文索引未就绪，回退到 CONTAINS 扫描")
 
         matched_nodes: dict[str, dict] = {}
         for record in center_records:

@@ -107,10 +107,22 @@ class EvidenceBuilder:
         for i, path in enumerate(evidence_paths):
             path_nodes = path.get("node_ids", path.get("nodes", []))
             path_edges = path.get("edge_ids", path.get("edges", []))
+            claim_text = (
+                path.get("description")
+                or path.get("path")
+                or (f"{path.get('entity')} 通过 {path.get('relation')} 关联" if path.get('entity') and path.get('relation') else None)
+                or f"Evidence path {i+1}"
+            )
+            supporting_nodes = []
+            for nid in path_nodes:
+                node = node_index.get(str(nid), {})
+                props = node.get("properties", {}) if isinstance(node.get("properties"), dict) else {}
+                name = props.get("name") or props.get("COMPANY_NM") or props.get("PERSON_NM") or str(nid)
+                supporting_nodes.append(str(name))
             chains.append(EvidenceChain(
                 claim_id=f"EP-{i+1:03d}",
-                claim=path.get("description", f"Evidence path {i+1}"),
-                supporting_nodes=[str(n) for n in path_nodes],
+                claim=str(claim_text),
+                supporting_nodes=supporting_nodes,
                 supporting_edges=[str(e) for e in path_edges],
                 cypher_source=path.get("cypher", ""),
                 verifier_score=float(path.get("score", 0.0)),

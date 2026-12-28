@@ -1,5 +1,6 @@
 """API route definitions for BiDA-KG backend."""
 
+
 import json as _json
 import logging
 from dataclasses import asdict
@@ -206,11 +207,28 @@ def create_routes(app, kg_system, risk_engine=None):
     from api.graph_routes import router as graph_router
     app.include_router(graph_router)
 
+    # ── Knowledge-graph quality evaluation (completeness / consistency /
+    #    accuracy / timeliness scoring, reports and snapshots) ──────────
+    from api.graph_quality_routes import router as graph_quality_router
+    app.include_router(graph_quality_router)
+
     # ═══════════════════════════════════════════════════════════════
     # Module A: 知识图谱构建 — Pipeline management routes
     # ═══════════════════════════════════════════════════════════════
     from api.pipeline_routes import router as pipeline_router
     app.include_router(pipeline_router)
+
+    # ── New crawl routes (task-based, concurrent exchanges) ──────────
+    from api.crawl_routes import router as crawl_router
+    app.include_router(crawl_router)
+
+    # ── Dataset collection routes (multi-domain crawlers + manual import) ──
+    from api.dataset_routes import router as dataset_router
+    app.include_router(dataset_router)
+
+    # ── Instruction pipeline routes (multi-domain finetune instruction set) ──
+    from api.instruction_routes import router as instruction_router
+    app.include_router(instruction_router)
 
     # ═══════════════════════════════════════════════════════════════
     # Module C: 风险问答 — Chat / Risk analysis / Ticket routes
@@ -220,6 +238,31 @@ def create_routes(app, kg_system, risk_engine=None):
     from api.governance_routes import router as governance_router
     app.include_router(governance_router)
     app.include_router(public_governance_router)
+
+    # Governance list routes (blacklist / whitelist — Phase 2)
+    from api.governance_list_routes import router as governance_list_router
+    app.include_router(governance_list_router)
+
+    # Governance sampling routes (level ratio / PPS — Phase 3)
+    from api.governance_sampling_routes import router as governance_sampling_router
+    app.include_router(governance_sampling_router)
+
+    # Governance task routes (supervision task loop — Phase 5)
+    from api.governance_task_routes import router as governance_task_router
+    app.include_router(governance_task_router)
+
+    # Governance analysis runs (analysisId + step state + cache observability)
+    from api.governance_analysis_routes import router as governance_analysis_router
+    app.include_router(governance_analysis_router)
+
+    # Compliance evaluation (taskId-driven; indicator definitions + evaluations)
+    from api.governance_evaluation_routes import router as governance_evaluation_router
+    app.include_router(governance_evaluation_router)
+
+    # Partner-facing adapters.  These routes only add a simplified contract;
+    # existing /api/v1 routes and local frontend behavior remain unchanged.
+    from api.open_routes import router as open_api_router
+    app.include_router(open_api_router)
 
     # ═══════════════════════════════════════════════════════════════
     # [ALL] Authentication & Admin — real auth replacing mock endpoints
@@ -232,6 +275,46 @@ def create_routes(app, kg_system, risk_engine=None):
 
     from api.chat_session_routes import router as chat_session_router
     app.include_router(chat_session_router)
+
+    # ═══════════════════════════════════════════════════════════════
+    # Entity resolution routes — search candidates & save aliases
+    # ═══════════════════════════════════════════════════════════════
+    from dra_ma.tools.entity_resolver import EntityResolver, EntityCandidate
+
+    def _candidate_to_dict(c: EntityCandidate) -> dict:
+        return {
+            "raw": c.raw,
+            "canonical_name": c.canonical_name,
+            "kg_node_id": c.kg_node_id,
+            "entity_type": c.entity_type,
+            "labels": c.labels,
+            "match_type": c.match_type,
+            "match_score": c.match_score,
+            "confidence": c.confidence,
+            "reason": c.reason,
+            "properties": c.properties,
+            "degree": c.degree,
+        }
+
+    @app.get("/api/v1/entities/search")
+    async def entity_search(q: str = "", type: str = "COMPANY", limit: int = 10):
+        """Search KG entity candidates by keyword (name similarity × degree)."""
+        resolver = EntityResolver()
+        candidates = await resolver.search_candidates(q, limit=limit, preferred_type=type)
+        return _api_ok([_candidate_to_dict(c) for c in candidates])
+
+    @app.post("/api/v1/entities/aliases")
+    async def entity_save_alias(req: EntityAliasRequest):
+        """Save a user-confirmed entity alias for future disambiguation."""
+        resolver = EntityResolver()
+        result = await resolver.save_alias(
+            alias=req.alias,
+            canonical_name=req.canonical_name,
+            kg_node_id=req.kg_node_id,
+            entity_type=req.entity_type,
+            source=req.source,
+        )
+        return _api_ok(result)
 
     @app.get("/health")
     def health(request: Request) -> dict[str, str]:
@@ -1262,6 +1345,16 @@ def create_routes(app, kg_system, risk_engine=None):
                 "truncated": truncated,
             },
         }
+    
+    # poison
+    from api.poisoning_routes import register_poisoning_routes
+    register_poisoning_routes(app)
+    # trusted_evaluation_data
+    from api.eval_data_routes import router as eval_data_router
+    app.include_router(eval_data_router)
+    # trusted_evaluation_llm
+    from api.eval_llm_routes import router as eval_llm_router
+    app.include_router(eval_llm_router)
 
     # ═══════════════════════════════════════════════════════════════
     # End Module C routes

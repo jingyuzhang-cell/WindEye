@@ -38,7 +38,6 @@ from dra_ma.risk_engine.plugins.risk_analyst import RiskAnalystPlugin
 from dra_ma.risk_engine.plugins.compliance import CompliancePlugin
 from dra_ma.risk_engine.plugins.risk_scoring import RiskScoringPlugin
 from dra_ma.risk_engine.plugins.governance import GovernancePlugin
-from dra_ma.risk_engine.plugins.reporter import ReporterPlugin
 from dra_ma.skills.base import SkillContext, SkillHook
 from dra_ma.skills.registry import SkillManager
 from dra_ma.risk_engine.risk_engine import RiskAnalysisEngine
@@ -295,7 +294,6 @@ class UnifiedEngine:
         self.compliance = CompliancePlugin(demo=demo)
         self.scoring = RiskScoringPlugin(demo=demo)
         self.governance = GovernancePlugin(demo=demo)
-        self.reporter = ReporterPlugin(demo=demo)
         self.compliance_indicator_engine = ComplianceIndicatorEngine()
 
     # ── Main stream entry ──────────────────────────────────────────
@@ -338,225 +336,6 @@ class UnifiedEngine:
         async for line in orchestrator.run(ctx):
             yield line
         return
-
-        # Legacy inline orchestration is kept below as a migration reference.
-        # Runtime now goes through dra_ma.governance.GovernanceOrchestrator.
-        sid = session_id or f"sess-{uuid.uuid4().hex[:10]}"
-        stage_start = time.time()
-
-        logger.warning(
-            "[UnifiedEngine] ENTER unified pipeline query=%s intent_hint=%s max_hop=%s",
-            query[:200], intent_hint, max_hop,
-        )
-
-        try:
-            # ── Stage 1: IntentAgent ────────────────────────────────
-            logger.warning("[UnifiedEngine] Stage: intent_classification")
-            yield _envelope(sid, round_id, "intent", "stage", "running",
-                            {"stage_name": "意图解析", "agent_action": "识别查询意图与实体..."})
-
-            if intent_hint and not self.demo:
-                raw_entities, task_config, parsed_intent = await self._intent_light(query, intent_hint, file_content)
-            else:
-                raw_entities, task_config, parsed_intent = await self._intent_full(query, file_content)
-
-            intent_type = intent_hint or task_config.get("intent_type", "graph_qa")
-            yield _envelope(sid, round_id, "intent", "stage", "success",
-                            {"stage_name": "意图解析",
-                             "agent_action": f"意图: {intent_type}, 原始实体: {raw_entities}",
-                             "intent_type": intent_type,
-                             "raw_entities": raw_entities})
-
-            file_context = task_config.get("file_context")
-            if intent_type == "risk_analysis" and file_context and self._should_use_file_fast_path(query):
-                fallback_subgraph = self._build_file_context_subgraph(file_context)
-                fallback_report = self._build_file_context_report(
-                    query=query,
-                    file_context=file_context,
-                    subgraph=fallback_subgraph,
-                    resolved_entities=[],
-                    unresolved_entities=[],
-                )
-                yield _envelope(sid, round_id, "entity_resolution", "stage", "success",
-                                {"stage_name": "实体识别",
-                                 "agent_action": f"已从上传文件识别 {len(file_context.get('entities') or [])} 个风险主体"})
-                yield _envelope(sid, round_id, "subgraph", "subgraph", "success",
-                                {"nodes": fallback_subgraph.nodes, "edges": fallback_subgraph.edges,
-                                 "node_count": len(fallback_subgraph.nodes),
-                                 "edge_count": len(fallback_subgraph.edges),
-                                 "relation_types": sorted(set(e.get("relation") or e.get("type") or "MENTION" for e in fallback_subgraph.edges)),
-                                 "confidence": fallback_subgraph.confidence})
-                yield _envelope(sid, round_id, "graph_analytics", "entity_stats", "success",
-                                fallback_report["entity_stats"])
-                yield _envelope(sid, round_id, "graph_analytics", "community", "success",
-                                fallback_report["community_info"])
-                yield _envelope(sid, round_id, "risk_analysis", "risk_paths", "success", {
-                    "candidate_paths": fallback_report["risk_paths"],
-                    "interpreted_paths": fallback_report["risk_paths"],
-                    "merged_paths": fallback_report["risk_paths"],
-                })
-                yield _envelope(sid, round_id, "risk_analysis", "anomaly_findings", "success",
-                                fallback_report["anomaly_findings"])
-                yield _envelope(sid, round_id, "compliance", "compliance", "success",
-                                fallback_report["compliance_matches"])
-                yield _envelope(sid, round_id, "scoring", "scoring", "warning",
-                                fallback_report["risk_scores"])
-                yield _envelope(sid, round_id, "governance", "governance", "success",
-                                fallback_report["governance_plan"])
-                yield _envelope(sid, round_id, "reporting", "report", "success", fallback_report)
-                yield _envelope(sid, round_id, "done", "done", "success",
-                                {"intent_type": "risk_analysis",
-                                 "risk_level": fallback_report["overall_risk_level"],
-                                 "node_count": len(fallback_subgraph.nodes),
-                                 "edge_count": len(fallback_subgraph.edges),
-                                 "source": "file_context_fast_path"})
-                return
-
-            # ── Stage 2.5: Entity Resolution ─────────────────────────
-            logger.warning("[UnifiedEngine] Stage: entity_resolution")
-            yield _envelope(sid, round_id, "entity_resolution", "stage", "running",
-                            {"stage_name": "实体对齐", "agent_action": "标准化实体名称..."})
-
-            resolved = await self.entity_resolver.resolve(raw_entities)
-            resolved_entities = [r for r in resolved if r.kg_node_id]
-            unresolved_entities = [r for r in resolved if not r.kg_node_id]
-            entity_status = "warning" if unresolved_entities else "success"
-
-            yield _envelope(sid, round_id, "entity_resolution", "entities", entity_status,
-                            {"resolved": [self._serialize_resolved(r) for r in resolved_entities],
-                             "unresolved": [{"raw": r.raw} for r in unresolved_entities],
-                             "resolved_count": len(resolved_entities),
-                             "unresolved_count": len(unresolved_entities)})
-
-            # ── Stage 3: DRAEngine Evidence Subgraph ─────────────────
-            logger.warning("[UnifiedEngine] Stage: retrieve_evidence_subgraph")
-            yield _envelope(sid, round_id, "subgraph", "stage", "running",
-                            {"stage_name": "图谱推理", "agent_action": "DRAEngine 检索证据子图..."})
-
-            subgraph = await self._retrieve_subgraph(
-                query, resolved_entities, max_hop, intent_type, parsed_intent,
-            )
-
-            if subgraph.insufficient_entities:
-                if intent_type == "risk_analysis" and file_content:
-                    file_context = task_config.get("file_context") or await self._extract_file_context(file_content)
-                    fallback_subgraph = self._build_file_context_subgraph(file_context)
-                    fallback_report = self._build_file_context_report(
-                        query=query,
-                        file_context=file_context,
-                        subgraph=fallback_subgraph,
-                        resolved_entities=resolved_entities,
-                        unresolved_entities=unresolved_entities,
-                    )
-                    yield _envelope(sid, round_id, "subgraph", "subgraph", "warning",
-                                    {"nodes": fallback_subgraph.nodes, "edges": fallback_subgraph.edges,
-                                     "node_count": len(fallback_subgraph.nodes),
-                                     "edge_count": len(fallback_subgraph.edges),
-                                     "relation_types": sorted(set(e.get("relation") or e.get("type") or "MENTION" for e in fallback_subgraph.edges)),
-                                     "confidence": fallback_subgraph.confidence})
-                    yield _envelope(sid, round_id, "graph_analytics", "entity_stats", "success",
-                                    fallback_report["entity_stats"])
-                    yield _envelope(sid, round_id, "graph_analytics", "community", "success",
-                                    fallback_report["community_info"])
-                    yield _envelope(sid, round_id, "risk_analysis", "risk_paths", "success", {
-                        "candidate_paths": fallback_report["risk_paths"],
-                        "interpreted_paths": fallback_report["risk_paths"],
-                        "merged_paths": fallback_report["risk_paths"],
-                    })
-                    yield _envelope(sid, round_id, "risk_analysis", "anomaly_findings", "success",
-                                    fallback_report["anomaly_findings"])
-                    yield _envelope(sid, round_id, "compliance", "compliance", "success",
-                                    fallback_report["compliance_matches"])
-                    yield _envelope(sid, round_id, "scoring", "scoring", "warning",
-                                    fallback_report["risk_scores"])
-                    yield _envelope(sid, round_id, "governance", "governance", "success",
-                                    fallback_report["governance_plan"])
-                    yield _envelope(sid, round_id, "reporting", "report", "success", fallback_report)
-                    yield _envelope(sid, round_id, "done", "done", "success",
-                                    {"intent_type": "risk_analysis",
-                                     "risk_level": fallback_report["overall_risk_level"],
-                                     "node_count": len(fallback_subgraph.nodes),
-                                     "edge_count": len(fallback_subgraph.edges),
-                                     "source": "file_context_fallback"})
-                    return
-
-                yield _envelope(sid, round_id, "subgraph", "stage", "warning",
-                                {"stage_name": "图谱推理",
-                                 "agent_action": "未检索到足够实体，证据不足"})
-                yield _envelope(sid, round_id, "done", "done", "success",
-                                {"level": "insufficient_evidence",
-                                 "message": "未检索到足够关系证据，无法形成稳定风险评级"})
-                return
-
-            relation_types = sorted(set(
-                str(e.get("relation") or e.get("type") or e.get("label") or "?")
-                for e in subgraph.edges
-            ))
-            logger.warning(
-                "[UnifiedEngine][SSE_SUBGRAPH] nodes=%s edges=%s relation_types=%s",
-                len(subgraph.nodes), len(subgraph.edges),
-                json.dumps(relation_types, ensure_ascii=False),
-            )
-            yield _envelope(sid, round_id, "subgraph", "subgraph", "success",
-                            {"nodes": subgraph.nodes, "edges": subgraph.edges,
-                             "node_count": len(subgraph.nodes),
-                             "edge_count": len(subgraph.edges),
-                             "relation_types": relation_types,
-                             "confidence": subgraph.confidence})
-
-            # ── Stage 4: Graph Analytics ─────────────────────────────
-            logger.warning("[UnifiedEngine] Stage: graph_analytics")
-            yield _envelope(sid, round_id, "graph_analytics", "stage", "running",
-                            {"stage_name": "图计算分析", "agent_action": "计算图谱统计指标..."})
-
-            analytics = await self._run_graph_analytics(subgraph)
-
-            yield _envelope(sid, round_id, "graph_analytics", "entity_stats", "success",
-                            analytics.entity_stats)
-            yield _envelope(sid, round_id, "graph_analytics", "community", "success",
-                            analytics.communities)
-            yield _envelope(sid, round_id, "graph_analytics", "entity_community_map", "success",
-                            analytics.entity_community_map)
-
-            if analytics.candidate_risk_paths:
-                yield _envelope(sid, round_id, "graph_analytics", "candidate_risk_paths", "success",
-                                analytics.candidate_risk_paths)
-
-            # ── Stage 5: Task Plugins ────────────────────────────────
-            if intent_type == "risk_analysis":
-                logger.warning("[UnifiedEngine] Stage: risk_plugins")
-                async for line in self._run_risk_plugins(
-                    sid, round_id, query, subgraph, analytics,
-                    resolved_entities, unresolved_entities,
-                ):
-                    yield line
-            else:
-                # graph_qa: DRAEngine subgraph + analytics is sufficient
-                yield _envelope(sid, round_id, "done", "done", "success",
-                                {"intent_type": "graph_qa",
-                                 "node_count": len(subgraph.nodes),
-                                 "edge_count": len(subgraph.edges),
-                                 "duration_ms": int((time.time() - stage_start) * 1000)})
-
-        except Exception as exc:
-            logger.exception("[UnifiedEngine] Pipeline failed: %s", exc)
-            yield _envelope(sid, round_id, "error", "error", "error", {}, str(exc))
-            # 输出可展示的 skeleton report，前端不会空白
-            yield _envelope(sid, round_id, "reporting", "report", "error", {
-                "overall_risk_level": "insufficient_evidence",
-                "risk_scores": {
-                    "overall": None,
-                    "level": "insufficient_evidence",
-                    "level_label": "证据不足",
-                    "reason": str(exc),
-                },
-                "executive_summary": f"风险分析失败：{str(exc)}",
-                "risk_paths": [],
-                "anomaly_findings": [],
-                "compliance_matches": [],
-                "recommendations": [],
-            }, error=str(exc))
-            yield _envelope(sid, round_id, "done", "done", "success", {})
 
     # ── Intent ──────────────────────────────────────────────────────
 
@@ -988,31 +767,6 @@ class UnifiedEngine:
         )
 
     # ── Expanded community discovery ─────────────────────────────────
-
-    async def _run_expanded_community(
-        self,
-        seed_names: list[str] | None = None,
-        seed_ids: list[str] | None = None,
-        method: str = "auto",
-        max_hop: int = 3,
-    ) -> dict[str, Any]:
-        """Run expanded community discovery on the knowledge graph.
-
-        Calls GraphAnalytics.discover_seeded_communities() which performs
-        k-hop ego network expansion, community detection (WCC / Louvain /
-        HGT-GKMeans with fallback chain), and returns the community graph
-        suitable for two-level zoom visualization.
-        """
-        from kg_query.analytics.graph_analytics import GraphAnalytics
-
-        analytics = GraphAnalytics(db_client=db_client)
-        return analytics.discover_seeded_communities(
-            seed_names=seed_names or [],
-            seed_ids=seed_ids or [],
-            method=method,
-            max_hop=max_hop,
-            min_community_size=3,
-        )
 
     # ── Risk plugins pipeline ───────────────────────────────────────
 

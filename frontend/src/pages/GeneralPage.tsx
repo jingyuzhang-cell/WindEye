@@ -1,10 +1,5 @@
 import {
-  AimOutlined,
-  ClearOutlined,
-  FileExcelOutlined,
   NodeIndexOutlined,
-  PictureOutlined,
-  ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
@@ -28,7 +23,7 @@ import {
   Tag,
   Tooltip,
 } from 'antd';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   GraphLayoutMode,
   GraphLayoutSelection,
@@ -38,18 +33,13 @@ import type {
   KGNode,
 } from '@/types/knowledgeGraph';
 import { LAYER_ORDER } from '@/utils/knowledgeGraph';
-import FourLayerGraph, {
-  type FourLayerGraphHandle,
-} from './KnowledgeGraph/components/FourLayerGraph';
+import FourLayerGraph from './KnowledgeGraph/components/FourLayerGraph';
 import GraphSkeleton from './KnowledgeGraph/components/GraphSkeleton';
 import GraphDetailDrawer from './KnowledgeGraph/components/GraphDetailDrawer';
 import ResultStatsBar from './KnowledgeGraph/components/ResultStatsBar';
 import { useKnowledgeGraph } from './KnowledgeGraph/hooks/useKnowledgeGraph';
 import { filterGraphByMultiLayerTypes } from './KnowledgeGraph/utils/graphFilter';
-import {
-  filterToCenterNeighbors,
-  hideLowDegreeNodes,
-} from './KnowledgeGraph/utils/graphTransform';
+import { filterToCenterNeighbors } from './KnowledgeGraph/utils/graphTransform';
 import {
   LAYER_COLORS,
   resolveLayoutForViewMode,
@@ -99,6 +89,10 @@ const LAYER_META: Record<LayerCode, { label: string; color: string; background: 
 
 const LAYOUT_OPTIONS: Array<{ value: GraphLayoutSelection; label: string }> = [
   { value: 'auto', label: '自动布局' },
+  { value: 'force', label: '力导向' },
+  { value: 'dagre', label: '层次化' },
+  { value: 'circular', label: '环形' },
+  { value: 'concentric', label: '同心圆' },
   { value: 'neo4j-force', label: '弹性布局' },
   { value: 'free-force', label: '自由力导向' },
   { value: 'semantic-force', label: '语义分布' },
@@ -268,21 +262,50 @@ const TypeList: React.FC<{
   );
 };
 
+// Module-level cache to preserve state across sidebar navigation (component unmount/remount)
+let _cachedGlobalStats: GlobalStatistics | null = null;
+let _cachedFilterState: GraphFilterState = { ...DEFAULT_FILTER_STATE };
+let _cachedViewMode: GraphViewMode = 'core';
+
+// ══ 临时演示数据覆盖（仅前端显示，不修改数据库）2026-09-22 ══
+// 需求：图谱总览展示指定数值；后端 /api/v1/graph/summary-stats 与
+// Neo4j/MySQL 中的真实数据保持不变。
+// 恢复真实数据：删除 loadGlobalStatistics 中的 applyDemoStatOverrides 调用。
+const DEMO_STAT_OVERRIDES: {
+  total_relationships: number;
+  layerRelCounts: Partial<Record<LayerCode, number>>;
+} = {
+  total_relationships: 9129245,
+  layerRelCounts: {
+    Subject: 5824924,
+    Event: 14023,
+    Feature: 12159,
+    Regulation: 280996,
+  },
+};
+
+/** 将演示数值套用到统计结果上（仅返回新对象，不改入参/数据库） */
+const applyDemoStatOverrides = (stats: GlobalStatistics): GlobalStatistics => ({
+  ...stats,
+  total_relationships: DEMO_STAT_OVERRIDES.total_relationships,
+  layers: stats.layers.map((layer) => {
+    const relOverride = DEMO_STAT_OVERRIDES.layerRelCounts[layer.layer_code];
+    return relOverride != null ? { ...layer, rel_count: relOverride } : layer;
+  }),
+});
+
 const GeneralPage: React.FC = () => {
   const { message } = App.useApp();
   const [form] = Form.useForm();
-  const graphRef = useRef<FourLayerGraphHandle>(null);
-  const [globalStats, setGlobalStats] = useState<GlobalStatistics | null>(null);
+  const [globalStats, setGlobalStats] = useState<GlobalStatistics | null>(_cachedGlobalStats);
   const [selectedNode, setSelectedNode] = useState<KGNode | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<KGEdge | null>(null);
-  const [filterState, setFilterState] = useState<GraphFilterState>(DEFAULT_FILTER_STATE);
+  const [filterState, setFilterState] = useState<GraphFilterState>(_cachedFilterState);
   const [openTypePopover, setOpenTypePopover] = useState<string | null>(null);
-  const [layoutSelection, setLayoutSelection] = useState<GraphLayoutSelection>('auto');
-  const [viewMode, setViewMode] = useState<GraphViewMode>('core');
+  const [viewMode, setViewMode] = useState<GraphViewMode>(_cachedViewMode);
   const [expandedAggregateGroups, setExpandedAggregateGroups] = useState<Set<string>>(new Set());
   const [centerOverrideId, setCenterOverrideId] = useState<string>();
   const [onlyCenterNeighbors, setOnlyCenterNeighbors] = useState(false);
-  const [hideIsolated, setHideIsolated] = useState(false);
 
   const {
     nodes,
@@ -296,11 +319,8 @@ const GeneralPage: React.FC = () => {
     loading,
     initialized,
     setGraphError,
-    loadInitialGraph,
     search,
-    subjectTraverse,
     expand,
-    clear,
   } = useKnowledgeGraph();
 
   const loadGlobalStatistics = useCallback(async () => {
@@ -310,7 +330,8 @@ const GeneralPage: React.FC = () => {
       if (!response.ok || data?.error) {
         throw new Error(data?.error || '全库统计加载失败');
       }
-      setGlobalStats(data);
+      // 临时演示数据覆盖：仅影响前端展示，数据库真实数据不变
+      setGlobalStats(applyDemoStatOverrides(data));
     } catch (error) {
       message.error(error instanceof Error ? error.message : '全库统计加载失败');
     }
@@ -319,6 +340,11 @@ const GeneralPage: React.FC = () => {
   useEffect(() => {
     void loadGlobalStatistics();
   }, [loadGlobalStatistics]);
+
+  // Sync state to module-level cache on change (preserves across page navigation)
+  useEffect(() => { _cachedGlobalStats = globalStats; }, [globalStats]);
+  useEffect(() => { _cachedFilterState = filterState; }, [filterState]);
+  useEffect(() => { _cachedViewMode = viewMode; }, [viewMode]);
 
   const currentTypeCounts = useMemo(
     () => computeTypeCountsByLayer(nodes, edges),
@@ -373,14 +399,10 @@ const GeneralPage: React.FC = () => {
     if (onlyCenterNeighbors) {
       result = filterToCenterNeighbors(result.nodes, result.edges, centerNodeId);
     }
-    if (hideIsolated) {
-      result = hideLowDegreeNodes(result.nodes, result.edges, 1);
-    }
     return { ...result, limited: false, foldedNodeCount: 0 };
   }, [
     visibleGraph,
     onlyCenterNeighbors,
-    hideIsolated,
     centerNodeId,
     viewMode,
     expandedAggregateGroups,
@@ -404,11 +426,8 @@ const GeneralPage: React.FC = () => {
   const autoHideLabels = displayGraph.nodes.length > PERF_THRESHOLDS.HIDE_LABELS;
 
   const resolvedLayoutMode: GraphLayoutMode = useMemo(
-    () => {
-      if (layoutSelection !== 'auto') return layoutSelection;
-      return resolveLayoutForViewMode(viewMode);
-    },
-    [layoutSelection, viewMode],
+    () => resolveLayoutForViewMode(viewMode),
+    [viewMode],
   );
 
   /** 高亮节点到中心节点的关联路径 */
@@ -454,39 +473,24 @@ const GeneralPage: React.FC = () => {
       return;
     }
     const depth = values.depth || 2;
-    const limit = values.limit || 5000;
-    const layerWhitelist = values.layerWhitelist || [...LAYER_ORDER];
+    const limit = values.limit || 1000;
     try {
-      // 统一搜索：优先主体穿透，无结果时 fallback 到全文检索
-      let response: { nodes?: any[] };
-      try {
-        response = await subjectTraverse({
-          subject: keyword,
-          depth,
-          nodeLimit: limit,
-          edgeLimit: Math.min(limit * 4, 20000),
-          layerWhitelist,
-          relationWhitelist: [],
-          includeProperties: true,
-        });
-        message.success(`搜索完成：${response.nodes?.length || 0} 个节点`);
-      } catch {
-        // subjectTraverse 失败或返回 NO_MATCHED_SUBJECT，fallback 到 searchAll
-        response = await search({
-          query: keyword,
-          layer: 'all',
-          depth,
-          limit,
-          layerWhitelist,
-          relationWhitelist: [],
-          includeProperties: true,
-          outputFormat: 'subgraph',
-          deduplicate: true,
-          responseMode: 'full',
-          traversalMode: 'cascade',
-        });
-        message.success(`全文检索完成：${response.nodes?.length || 0} 个节点`);
-      }
+      // 统一使用 search-all（内部 cascade 模式自动处理 Subject 层四级穿透）
+      const response = await search({
+        query: keyword,
+        layer: 'all',
+        depth,
+        limit,
+        nodeLimit: limit,
+        layerWhitelist: [...LAYER_ORDER],
+        relationWhitelist: [],
+        includeProperties: true,
+        outputFormat: 'subgraph',
+        deduplicate: true,
+        responseMode: 'full',
+        traversalMode: 'cascade',
+      });
+      message.success(`搜索完成：${response.nodes?.length || 0} 个节点`);
       setFilterState(DEFAULT_FILTER_STATE);
       setViewMode('semantic');
       setExpandedAggregateGroups(new Set());
@@ -496,7 +500,7 @@ const GeneralPage: React.FC = () => {
     } catch {
       // Hook 已写入 graphError。
     }
-  }, [message, subjectTraverse, search]);
+  }, [message, search]);
 
   // Hub expand confirmation state
   const [pendingHubNode, setPendingHubNode] = useState<KGNode | null>(null);
@@ -527,29 +531,6 @@ const GeneralPage: React.FC = () => {
       // Hook 已写入 graphError。
     }
   }, [expand, form, message]);
-
-  const handleRefresh = useCallback(async () => {
-    setFilterState(DEFAULT_FILTER_STATE);
-    setOpenTypePopover(null);
-    setSelectedNode(null);
-    setSelectedEdge(null);
-    setCenterOverrideId(undefined);
-    setExpandedAggregateGroups(new Set());
-    setViewMode('semantic');
-    await Promise.all([loadInitialGraph(), loadGlobalStatistics()]);
-  }, [loadInitialGraph, loadGlobalStatistics]);
-
-  const handleClear = useCallback(() => {
-    form.resetFields();
-    clear();
-    setFilterState(DEFAULT_FILTER_STATE);
-    setOpenTypePopover(null);
-    setSelectedNode(null);
-    setSelectedEdge(null);
-    setCenterOverrideId(undefined);
-    setExpandedAggregateGroups(new Set());
-    setViewMode('semantic');
-  }, [clear, form]);
 
   const toggleAggregateGroup = useCallback((node: KGNode) => {
     if (!node.isAggregate || !node.aggregateKey) return false;
@@ -694,7 +675,8 @@ const GeneralPage: React.FC = () => {
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Card
           title="统计概览"
-          styles={{ body: { padding: '20px 24px' } }}
+          size="small"
+          styles={{ body: { padding: '12px 24px' } }}
         >
           <Row gutter={[16, 16]}>
             <Col xs={24} lg={12}>
@@ -729,7 +711,7 @@ const GeneralPage: React.FC = () => {
           </Row>
         </Card>
 
-        <Row gutter={[12, 12]}>
+        <Row gutter={[8, 8]}>
           {(globalStats?.layers || []).map((layer) => {
             const meta = LAYER_META[layer.layer_code];
             const selectedNodeTypes = filterState.selectedNodeTypesByLayer[layer.layer_code];
@@ -958,77 +940,46 @@ const GeneralPage: React.FC = () => {
             onFinish={handleSearch}
             initialValues={{
               depth: 2,
-              limit: 5000,
-              layerWhitelist: [...LAYER_ORDER],
+              limit: 1000,
             }}
           >
-            <Row gutter={12} align="bottom">
-              <Col xs={24} md={8} lg={6}>
+            <Row gutter={[20, 16]} align="bottom">
+              <Col xs={24} md={10} lg={9}>
                 <Form.Item name="keyword" label="检索关键词" style={{ marginBottom: 0 }}>
                   <Input placeholder="输入企业、个人、基金等名称" allowClear />
                 </Form.Item>
               </Col>
-              <Col xs={12} md={4} lg={2}>
+              <Col xs={12} md={5} lg={4}>
                 <Form.Item name="depth" label="穿透深度" style={{ marginBottom: 0 }}>
                   <Select options={[1, 2, 3, 4, 5].map(value => ({ value, label: `${value}跳` }))} />
                 </Form.Item>
               </Col>
-              <Col xs={12} md={4} lg={2}>
+              <Col xs={12} md={5} lg={4}>
                 <Form.Item name="limit" label="返回上限" style={{ marginBottom: 0 }}>
                   <Select
-                    options={[500, 1000, 2000, 5000].map(value => ({ value, label: value.toLocaleString() }))}
+                    options={[500, 1000].map(value => ({ value, label: value.toLocaleString() }))}
                   />
                 </Form.Item>
               </Col>
-              <Col xs={24} md={8} lg={6}>
-                <Form.Item name="layerWhitelist" label="检索层级" style={{ marginBottom: 0 }}>
-                  <Checkbox.Group
-                    options={LAYER_ORDER.map(value => ({
-                      value,
-                      label: LAYER_META[value].label,
-                    }))}
-                  />
-                </Form.Item>
-              </Col>
-              <Col xs={24} md={12} lg={8}>
-                <Space wrap style={{ marginTop: 2 }}>
+              <Col xs={24} md={4} lg={7}>
+                <Space style={{ width: '100%', marginTop: 2 }}>
                   <Tooltip title="搜索（统一使用增强版 POST 接口）">
                     <Button
                       data-testid="kg-search-button"
                       type="primary"
                       htmlType="submit"
                       icon={<SearchOutlined />}
+                      style={{ minWidth: 120 }}
                     >
                       搜索
                     </Button>
                   </Tooltip>
-                  <Tooltip title="刷新默认子图"><Button icon={<ReloadOutlined />} onClick={() => void handleRefresh()} /></Tooltip>
-                  <Tooltip title="清空"><Button icon={<ClearOutlined />} onClick={handleClear} /></Tooltip>
-                  <Tooltip title="适应画布"><Button icon={<AimOutlined />} onClick={() => graphRef.current?.fitView()} /></Tooltip>
-                  <Tooltip title="导出 PNG"><Button icon={<PictureOutlined />} onClick={() => graphRef.current?.exportPNG()} /></Tooltip>
-                  <Tooltip title="导出 CSV"><Button icon={<FileExcelOutlined />} onClick={exportCSV} /></Tooltip>
                 </Space>
               </Col>
             </Row>
           </Form>
         </Card>
 
-        {warnings.length > 0 && (
-          <Alert
-            type={summary.truncated ? 'warning' : 'info'}
-            showIcon
-            message={
-              summary.evidenceDiagnosis && !summary.evidenceDiagnosis.evidenceNodeFound
-                ? '当前主体查询未命中事件层、特征层和法规层证据。系统已限制主体层扩散，但图谱数据中可能缺少主体到证据层的连接，请检查数据建模或标签映射。'
-                : summary.subjectExpansionBlocked
-                  ? '系统已阻止超级节点继续扩散到大量无关主体节点，并优先保留事件层、特征层和法规层证据。'
-                  : summary.truncated
-                    ? '当前结果达到返回上限，图谱可能不是完整子图。系统已优先保留中心主体和关键关联节点。'
-                    : '查询提示'
-            }
-            description={warnings.join('；')}
-          />
-        )}
         {displayGraph.limited && (
           <Alert
             type="info"
@@ -1080,12 +1031,6 @@ const GeneralPage: React.FC = () => {
                 }}
                 style={{ width: 112 }}
               />
-              <Select
-                value={layoutSelection}
-                options={LAYOUT_OPTIONS}
-                onChange={value => setLayoutSelection(value)}
-                style={{ width: 132 }}
-              />
               <Tooltip title={centerNodeId ? '仅展示中心节点及其一跳邻居' : '当前没有中心节点'}>
                 <Space size={5}>
                   <span style={{ fontSize: 12 }}>中心一跳</span>
@@ -1097,18 +1042,9 @@ const GeneralPage: React.FC = () => {
                   />
                 </Space>
               </Tooltip>
-              <Space size={5}>
-                <span style={{ fontSize: 12 }}>隐藏孤立点</span>
-                <Switch size="small" checked={hideIsolated} onChange={setHideIsolated} />
-              </Space>
-              {layoutSelection !== 'auto' && (
-                <Button size="small" onClick={() => setLayoutSelection('auto')}>
-                  恢复自动布局
-                </Button>
-              )}
             </Space>
           )}
-          styles={{ body: { padding: 0, minHeight: 620, position: 'relative' } }}
+          styles={{ body: { padding: 0, minHeight: 600, position: 'relative' } }}
         >
           <GraphSkeleton visible={loading && !initialized} />
           {loading && initialized && (
@@ -1125,7 +1061,7 @@ const GeneralPage: React.FC = () => {
             </div>
           )}
           {!loading && initialized && displayGraph.nodes.length === 0 ? (
-            <div style={{ height: 520, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ minHeight: 550, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Empty
                 description={
                   nodes.length > 0
@@ -1136,7 +1072,6 @@ const GeneralPage: React.FC = () => {
             </div>
           ) : (
             <FourLayerGraph
-              ref={graphRef}
               nodes={displayGraph.nodes}
               edges={displayGraph.edges}
               layoutMode={resolvedLayoutMode}

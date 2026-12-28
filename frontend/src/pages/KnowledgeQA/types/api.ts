@@ -70,6 +70,12 @@ export interface SubgraphNode {
   poster_url?: string
   release_date?: string
   vote_average?: number
+  meta?: {
+    isCenter?: boolean
+    isHub?: boolean
+    degree?: number
+    collapsed?: boolean
+  }
 }
 
 export interface SubgraphEdge {
@@ -172,6 +178,7 @@ export interface EntityCandidate {
   confidence: number
   reason?: string
   properties?: Record<string, unknown>
+  degree?: number
 }
 
 export interface EntityCandidatePrompt {
@@ -248,6 +255,8 @@ export interface RiskPath {
   path_description: string
   path_text?: string
   confidence?: number
+  transmission_round?: number
+  activated?: boolean
 }
 
 // ── Standalone Risk Paths API types (governance_routes.py /risk-paths) ──
@@ -274,6 +283,8 @@ export interface EnrichedRiskPath {
   affectedEntities: string[]
   pathDescription: string
   evidence: RiskPathEvidence[]
+  transmissionRound?: number
+  activated?: boolean
 }
 
 export interface CommunityRiskPath {
@@ -343,6 +354,9 @@ export interface RiskPathsResponse {
   viewModel: PathViewModel
   warnings: string[]
   error?: string
+  subgraphNodes?: SubgraphNode[]
+  subgraphEdges?: SubgraphEdge[]
+  riskTransmission?: RiskTransmissionResult
 }
 
 export interface AnomalyFinding {
@@ -408,6 +422,7 @@ export interface EntityCommunityMap {
 }
 
 export interface RiskReport {
+  analysis_id?: string
   report_id?: string
   generated_at?: string
   query_summary?: string
@@ -443,6 +458,26 @@ export interface RiskReport {
   report_download_url?: string
   pipeline_trace?: Record<string, any>
   compliance_indicator_details?: ComplianceIndicator[]
+}
+
+export interface RiskTransmissionResult {
+  algorithm: string
+  paths: RiskPath[]
+  nodes: SubgraphNode[]
+  edges: SubgraphEdge[]
+  rounds: Array<{
+    round: number
+    seedEntityCount: number
+    newRiskEntityCount: number
+    tripleCount: number
+  }>
+  summary: {
+    roundCount: number
+    pathCount: number
+    activatedEntityCount: number
+    truncated?: boolean
+  }
+  warnings: string[]
 }
 
 export interface PenaltyCase {
@@ -650,4 +685,77 @@ export interface ExpandedCommunityResult {
   selectedMethod: string
   fallbackReason: string | null
   visualization?: Record<string, unknown>
+}
+
+// ── Standalone API Types ──────────────────────────────────────────────
+
+export interface RestCommunityMember {
+  id: string
+  name: string
+  type: string
+  role: 'core' | 'bridge' | 'member'
+  degree: number
+  internalDegree: number
+  externalDegree: number
+  riskLevel: string
+}
+
+export interface RestCommunityItem {
+  communityId: number
+  size: number
+  density: number
+  internalEdges: number
+  labelDistribution: Record<string, number>
+  dominantLayer: string
+  members: RestCommunityMember[]
+  coreNodes: RestCommunityMember[]
+  bridgeNodes: RestCommunityMember[]
+  topEntities: RestCommunityMember[]
+  memberIds: string[]
+}
+
+export interface ConnectedSubgraphData {
+  nodeCount: number
+  edgeCount: number
+  nodes: SubgraphNode[]
+  edges: SubgraphEdge[]
+}
+
+export interface CommunityDiscoveryStandaloneResponse {
+  success: boolean
+  apiVersion: string
+  traceId: string
+  elapsedMs: number
+  selectedMethod: string
+  fallbackReason: string | null
+  seedNodes: Array<{ id: string; name: string; type: string; label: string }>
+  candidateSeeds: Array<{ nodeId: string; name: string; labels: string[]; riskScore: number }>
+  selectedSeedIds: string[]
+  seedSelection: { mode: string; topK: number; selectedCount: number }
+  summary: {
+    seedNodeCount: number
+    nodeCount: number
+    edgeCount: number
+    communityCount: number
+    seedCommunityId: number | null
+  }
+  warnings: string[]
+  entityResolution: Record<string, unknown>
+  connectedSubgraph: ConnectedSubgraphData
+  communities?: RestCommunityItem[]
+  entityCommunityMap?: Record<string, CommunityMemberDetail>
+  visualization?: { defaultView: string; suggestedLayout: string; highlightCommunityId: number | null }
+  subgraph?: ConnectedSubgraphData | null
+  communityEdges?: Array<{
+    sourceCommunity: number
+    targetCommunity: number
+    relationCount: number
+    riskLevel: string
+    mainRelations: string[]
+    crossLayer: boolean
+    sourceLayer: string
+    targetLayer: string
+  }>
+  communityGraph?: CommunityGraphData
+  error?: string
 }

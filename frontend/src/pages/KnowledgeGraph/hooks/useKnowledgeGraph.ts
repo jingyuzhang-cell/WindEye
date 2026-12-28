@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { expandGraphNode, searchAllGraph, subjectTraverseGraph } from '@/api/knowledgeGraph';
 import type {
   ExpandNodePayload,
@@ -18,21 +18,37 @@ import {
 
 const EMPTY_SUMMARY: KGSummary = { nodeCount: 0, edgeCount: 0 };
 
+// Module-level cache to preserve graph state across page navigation
+let _cachedGraphState: {
+  nodes: KGNode[];
+  edges: KGEdge[];
+  matchedNodes: KGNode[];
+  triples: KGTriple[];
+  summary: KGSummary;
+  warnings: string[];
+  traceId: string | null;
+  initialized: boolean;
+} = {
+  nodes: [], edges: [], matchedNodes: [], triples: [],
+  summary: EMPTY_SUMMARY, warnings: [], traceId: null, initialized: false,
+};
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '知识图谱请求失败';
 }
 
-export function useKnowledgeGraph() {
-  const [nodes, setNodes] = useState<KGNode[]>([]);
-  const [edges, setEdges] = useState<KGEdge[]>([]);
-  const [matchedNodes, setMatchedNodes] = useState<KGNode[]>([]);
-  const [triples, setTriples] = useState<KGTriple[]>([]);
-  const [summary, setSummary] = useState<KGSummary>(EMPTY_SUMMARY);
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [traceId, setTraceId] = useState<string | null>(null);
+export function useKnowledgeGraph(initialQuery?: string) {
+  const [nodes, setNodes] = useState<KGNode[]>(_cachedGraphState.nodes);
+  const [edges, setEdges] = useState<KGEdge[]>(_cachedGraphState.edges);
+  const [matchedNodes, setMatchedNodes] = useState<KGNode[]>(_cachedGraphState.matchedNodes);
+  const [triples, setTriples] = useState<KGTriple[]>(_cachedGraphState.triples);
+  const [summary, setSummary] = useState<KGSummary>(_cachedGraphState.summary);
+  const [warnings, setWarnings] = useState<string[]>(_cachedGraphState.warnings);
+  const [traceId, setTraceId] = useState<string | null>(_cachedGraphState.traceId);
   const [graphError, setGraphError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  const [initialized, setInitialized] = useState(_cachedGraphState.initialized);
+  const didInitRef = useRef(false);
 
   const currentStats = useMemo(
     () => computeCurrentSubgraphStats(nodes, edges),
@@ -40,46 +56,11 @@ export function useKnowledgeGraph() {
   );
 
   const loadInitialGraph = useCallback(async () => {
-    setLoading(true);
-    setGraphError(null);
-    try {
-      const response = await fetch('/api/v1/graph/data');
-      const data = await response.json();
-      if (!response.ok || data?.error) {
-        throw new Error(
-          data?.error?.message
-          || data?.detail?.message
-          || data?.detail
-          || data?.error
-          || `初始子图加载失败（HTTP ${response.status}）`,
-        );
-      }
-      const normalizedNodes = (data.nodes || []).map(normalizeNode);
-      const normalizedEdges = (data.edges || data.links || []).map(normalizeEdge);
-      const merged = mergeGraph([], [], normalizedNodes, normalizedEdges);
-      setNodes(merged.nodes);
-      setEdges(merged.edges);
-      setMatchedNodes([]);
-      setTriples([]);
-      setSummary({
-        nodeCount: merged.nodes.length,
-        edgeCount: merged.edges.length,
-      });
-      setWarnings([]);
-      setTraceId(null);
-    } catch (error) {
-      setGraphError(errorMessage(error));
-      setNodes([]);
-      setEdges([]);
-    } finally {
-      setLoading(false);
-      setInitialized(true);
-    }
+    // Skip meaningless random-graph load on page mount.
+    // The canvas starts empty; user triggers search/expand explicitly.
+    setLoading(false);
+    setInitialized(true);
   }, []);
-
-  useEffect(() => {
-    void loadInitialGraph();
-  }, [loadInitialGraph]);
 
   const search = useCallback(async (payload: SearchAllPayload) => {
     setLoading(true);
@@ -172,6 +153,33 @@ export function useKnowledgeGraph() {
     }
   }, []);
 
+  useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+    if (initialQuery && initialQuery.trim()) {
+      void search({
+        query: initialQuery.trim(),
+        layer: 'all',
+        depth: 2,
+        limit: 1000,
+        nodeLimit: 1000,
+        layerWhitelist: ['Subject', 'Event', 'Feature', 'Regulation'],
+        relationWhitelist: [],
+        includeProperties: true,
+        outputFormat: 'subgraph',
+        deduplicate: true,
+        responseMode: 'full',
+        traversalMode: 'cascade',
+      }).catch(() => {
+        // Graph error is handled by the hook itself.
+      }).finally(() => {
+        setInitialized(true);
+      });
+    } else {
+      void loadInitialGraph();
+    }
+  }, []);
+
   const expand = useCallback(async (
     nodeId: string,
     payload: ExpandNodePayload = {},
@@ -226,6 +234,11 @@ export function useKnowledgeGraph() {
     setTraceId(null);
     setGraphError(null);
   }, []);
+
+  // Sync graph state to module-level cache on change (preserves across page navigation)
+  useEffect(() => {
+    _cachedGraphState = { nodes, edges, matchedNodes, triples, summary, warnings, traceId, initialized };
+  }, [nodes, edges, matchedNodes, triples, summary, warnings, traceId, initialized]);
 
   return {
     nodes,

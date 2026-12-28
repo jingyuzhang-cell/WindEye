@@ -665,7 +665,7 @@ const Welcome: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
               <ThunderboltOutlined style={{ fontSize: 28, color: '#FFC101' }} />
               <Title level={3} style={{ margin: 0, color: '#ffffff', fontWeight: 700 }}>
-                WindEye 风瞳
+                资本市场风险协同监管与可信安全评测工具
               </Title>
             </div>
             <Text style={{ color: '#94A3B8', fontSize: 14 }}>

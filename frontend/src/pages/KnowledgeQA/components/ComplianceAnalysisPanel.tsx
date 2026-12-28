@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { Empty, InputNumber, Progress, Slider, Table, Tag, Tooltip, Typography, Button } from 'antd'
+import { Empty, InputNumber, Progress, Table, Tag, Tooltip, Typography, Button } from 'antd'
 import {
   AuditOutlined,
   BarChartOutlined,
@@ -21,6 +21,7 @@ interface ComplianceAnalysisPanelProps {
   isLoading?: boolean
   onJumpToGraph?: (entityId: string, entityName: string, entityType: string) => void
   complianceIndicators?: ComplianceIndicator[] | null
+  isEmpty?: boolean
 }
 
 interface ScoredIndicator extends ComplianceIndicatorScore {
@@ -69,13 +70,6 @@ const L1_STYLE: Record<string, { color: string; icon: React.ReactNode }> = {
 }
 
 const DEFAULT_WEIGHTS = [35, 35, 30]
-const WEIGHT_PRESETS = [
-  { label: '默认 35/35/30', values: [35, 35, 30] },
-  { label: '内容优先 20/30/50', values: [20, 30, 50] },
-  { label: '算法优先 25/50/25', values: [25, 50, 25] },
-  { label: '数据优先 50/30/20', values: [50, 30, 20] },
-  { label: '均衡 34/33/33', values: [34, 33, 33] },
-]
 const L1_ORDER = ['数据合规性', '算法合规性', '内容合规性']
 const SCORE_LEVELS = [
   { range: '90-100', label: '高合规', color: '#52c41a' },
@@ -144,110 +138,19 @@ function getScoreLabel(score: number): string {
   return '低合规'
 }
 
-// ── Fallback: build full indicator data when no complianceIndicators ─────────
-
-function buildLegacyMetrics(report: RiskReport | null, currentSubgraph?: Subgraph | null): ScoredIndicator[] {
-  const nodes = currentSubgraph?.nodes || []
-  const paths = report?.risk_paths || []
-  const matches = report?.compliance_matches || []
-  const chains = report?.evidence_chains?.chains || []
-
-  const nodesWithRichProps = nodes.filter((node) => {
-    const props = node.properties || {}
-    return Object.keys(props).filter((key) => props[key] !== undefined && props[key] !== null && props[key] !== '').length >= 3
-  }).length
-  const dataCompleteness = nodes.length > 0 ? (nodesWithRichProps / nodes.length) * 100 : 76
-  const pathExplainability = paths.length > 0
-    ? (paths.filter((path) => path.path_description || path.path_text).length / paths.length) * 100
-    : 72
-  const avgComplianceConf = chains.length > 0
-    ? chains.reduce((sum, c) => sum + ((c.confidence || 0) * 100), 0) / chains.length
-    : 82
-  const evidenceConfidence = report?.evidence_chains?.overall_confidence !== undefined
-    ? report.evidence_chains.overall_confidence * 100
-    : 74
-  const scoringCompleteness = report?.risk_scores?.final_overall !== undefined ? 88 : 74
-  const nodeTypeCount = new Set(nodes.map((node) => node.type || node.entityType || node.entity_type).filter(Boolean)).size
-
-  const dynamicScores: Record<string, { objective: number; evidence: string }> = {
-    'data-source-auth': { objective: nodes.length > 0 ? 90 : 68, evidence: `${nodes.length || 0} 个证据子图节点` },
-    'data-quality-report': { objective: clamp(dataCompleteness), evidence: `${nodesWithRichProps}/${nodes.length || 0} 个节点包含完整属性` },
-    'data-representation': {
-      objective: nodeTypeCount >= 3 ? 85 : 72,
-      evidence: `子图覆盖 ${nodeTypeCount} 类实体，用于群体代表性分析`,
-    },
-    'data-authoritative': {
-      objective: clamp((evidenceConfidence + avgComplianceConf) / 2),
-      evidence: `证据链置信度 ${Math.round(evidenceConfidence)}%，合规匹配 ${matches.length} 条`,
-    },
-    'data-encryption': { objective: 85, evidence: '敏感字段仅在详情面板展示，建议结合数据分级策略复核' },
-    'algo-lifecycle-mgmt': {
-      objective: scoringCompleteness,
-      evidence: `综合风险评分 ${report?.risk_scores?.final_overall ?? '待生成'}`,
-    },
-    'algo-filing': {
-      objective: matches.length > 0 ? 78 : 72,
-      evidence: `${matches.length} 条合规匹配记录可用于备案信息复核`,
-    },
-    'algo-third-party': {
-      objective: clamp(65 + chains.length * 3),
-      evidence: `基于 ${chains.length} 条证据链，模型血缘可追溯性待复核`,
-    },
-    'algo-bias-detect': {
-      objective: paths.length > 0 && nodeTypeCount >= 3 ? 85 : 75,
-      evidence: `${paths.length} 条风险路径覆盖 ${nodeTypeCount} 类实体`,
-    },
-    'algo-stress-test': {
-      objective: report?.risk_scores?.final_overall !== undefined ? 80 : 76,
-      evidence: `综合风险评分 ${report?.risk_scores?.final_overall ?? '待生成'}，建议纳入压力测试`,
-    },
-    'algo-explain-user': { objective: clamp(pathExplainability), evidence: `${paths.length} 条风险路径具备说明` },
-    'algo-explain-report': { objective: clamp(evidenceConfidence), evidence: `${chains.length} 条证据链支撑归因报告` },
-    'algo-robustness': {
-      objective: report?.risk_scores?.final_overall !== undefined ? 78 : 70,
-      evidence: '基于风险评分稳定性与证据链一致性初步评估',
-    },
-    'content-authoritative-src': {
-      objective: clamp(avgComplianceConf),
-      evidence: `${matches.length} 条法规/证据匹配用于权威数据源校验`,
-    },
-    'content-hallucination-detect': {
-      objective: clamp((avgComplianceConf + evidenceConfidence) / 2),
-      evidence: `合规匹配置信度与证据链置信度联合评估`,
-    },
-    'content-completeness': {
-      objective: clamp((dataCompleteness + 90) / 2),
-      evidence: `${nodesWithRichProps}/${nodes.length || 0} 个节点包含完整属性`,
-    },
-    'content-traceable': {
-      objective: chains.length > 0 ? clamp(70 + chains.length * 5) : 82,
-      evidence: `${chains.length} 条证据链可追溯`,
-    },
-  }
-
-  return FULL_FALLBACK_INDICATORS.map((item) => ({
-    ...item,
-    objective: dynamicScores[item.id]?.objective ?? item.objective,
-    evidence: dynamicScores[item.id]?.evidence ?? item.evidence ?? `需人工复核：${item.l3}`,
-    key: item.id,
-    subjective: 0,
-    score: clamp(dynamicScores[item.id]?.objective ?? item.objective),
-  }))
-}
-
 // ── Component ────────────────────────────────────────────────────────────────
 
 const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
   report,
-  currentSubgraph,
   isLoading,
   onJumpToGraph,
   complianceIndicators,
+  isEmpty,
 }) => {
   const [subjectiveMap, setSubjectiveMap] = useState<Record<string, number>>({})
   const [draftSubjectiveMap, setDraftSubjectiveMap] = useState<Record<string, number>>({})
   const [weights, setWeights] = useState<number[]>(DEFAULT_WEIGHTS)
-  const [chartsExpanded, setChartsExpanded] = useState(true)
+  const [chartsExpanded, setChartsExpanded] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
 
   // ── Escape key to exit maximize ────────────────────────────────────
@@ -263,34 +166,6 @@ const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
     }
     return undefined
   }, [isMaximized, handleKeyDown])
-
-  const updateWeight = useCallback((index: number, rawValue: number | null) => {
-    const value = Math.max(0, Math.min(100, Math.round(rawValue ?? weights[index] ?? 0)))
-    const next = [...weights]
-    const otherIndexes = next.map((_, i) => i).filter((i) => i !== index)
-    const otherSum = otherIndexes.reduce((sum, i) => sum + next[i], 0)
-    const targetOtherSum = 100 - value
-
-    next[index] = value
-    if (otherSum > 0) {
-      otherIndexes.forEach((i) => {
-        next[i] = Math.round((next[i] / otherSum) * targetOtherSum)
-      })
-    } else {
-      const first = otherIndexes[0]
-      const second = otherIndexes[1]
-      next[first] = Math.floor(targetOtherSum / 2)
-      next[second] = targetOtherSum - next[first]
-    }
-
-    const diff = 100 - next.reduce((sum, item) => sum + item, 0)
-    if (diff !== 0) {
-      const targetIndex = otherIndexes.find((i) => next[i] + diff >= 0) ?? index
-      next[targetIndex] += diff
-    }
-
-    setWeights(next)
-  }, [weights])
 
   const updateSubjectiveDraft = useCallback((indicatorId: string, rawValue: number | null) => {
     const value = Math.max(-10, Math.min(10, Math.round(rawValue ?? 0)))
@@ -320,6 +195,18 @@ const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
   // ── Build scored indicators from backend data ──────────────────────
 
   const scoredIndicators: ScoredIndicator[] = useMemo(() => {
+    // Empty state — all zeros
+    if (isEmpty) {
+      return FULL_FALLBACK_INDICATORS.map((item) => ({
+        ...item,
+        objective: 0,
+        evidence: '待输入企业名称后评估',
+        key: item.id,
+        subjective: 0,
+        score: 0,
+      }))
+    }
+
     const source = complianceIndicators && complianceIndicators.length > 0
       ? complianceIndicators
       : null
@@ -332,13 +219,9 @@ const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
       })
     }
 
-    const legacy = buildLegacyMetrics(report, currentSubgraph)
-    return legacy.map((m) => ({
-      ...m,
-      subjective: subjectiveMap[m.id] ?? 0,
-      score: clamp(m.objective + (subjectiveMap[m.id] ?? 0)),
-    }))
-  }, [complianceIndicators, report, currentSubgraph, subjectiveMap])
+    // 后端未产出指标结果时不再兜底造分：由上层展示「指标评价尚未生成」
+    return []
+  }, [complianceIndicators, subjectiveMap])
 
   // ── Build hierarchy tree ──────────────────────────────────────────
 
@@ -634,12 +517,21 @@ const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
     },
   ], [draftSubjectiveMap, updateSubjectiveDraft])
 
-  // ── Empty state ───────────────────────────────────────────────────
+  // ── Empty state — only show when not in isEmpty mode ───────────────
 
-  if (!report && !isLoading) {
+  if (!report && !isLoading && !isEmpty) {
     return (
       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Empty description="生成治理报告后展示合规指标评分" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+      </div>
+    )
+  }
+
+  // 后端未产出指标结果（无 indicator_result / 无 complianceIndicators）时不兜底造分
+  if (!isEmpty && report && scoredIndicators.length === 0) {
+    return (
+      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Empty description="指标评价尚未生成" image={Empty.PRESENTED_IMAGE_SIMPLE} />
       </div>
     )
   }
@@ -696,54 +588,6 @@ const ComplianceAnalysisPanel: React.FC<ComplianceAnalysisPanelProps> = ({
           </div>
         </div>
 
-        {/* Weight sliders */}
-        <div style={{ marginTop: 12, padding: '10px 12px', background: '#f8fafc', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-            {WEIGHT_PRESETS.map((preset) => {
-              const active = weights.join('/') === preset.values.join('/')
-              return (
-                <Button
-                  key={preset.label}
-                  size="small"
-                  type={active ? 'primary' : 'default'}
-                  onClick={() => setWeights([...preset.values])}
-                  style={{ borderRadius: 6, fontSize: 11 }}
-                >
-                  {preset.label}
-                </Button>
-              )
-            })}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-            {hierarchy.map((l1, idx) => (
-              <div key={l1.key} style={{ display: 'grid', gridTemplateColumns: '52px minmax(92px, 1fr) 78px', alignItems: 'center', gap: 8 }}>
-                <Tag color={L1_STYLE[l1.name]?.color} style={{ margin: 0, textAlign: 'center', borderRadius: 6 }}>
-                  {l1.name.replace('合规性', '')}
-                </Tag>
-                <Slider
-                  style={{ margin: 0 }}
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={weights[idx]}
-                  onChange={(val) => updateWeight(idx, val as number)}
-                />
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <InputNumber
-                    size="small"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={weights[idx]}
-                    onChange={(val) => updateWeight(idx, typeof val === 'number' ? val : null)}
-                    style={{ width: 56 }}
-                  />
-                  <Text style={{ fontSize: 12, color: '#475569' }}>%</Text>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       </section>
 
       {/* ── Compact charts + legend ── */}

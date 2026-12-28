@@ -24,6 +24,7 @@ const QuickInputPanel: React.FC = () => {
             { label: '上交所 (SSE)', value: 'sse' },
             { label: '深交所 (SZSE)', value: 'szse' },
             { label: '北交所 (BSE)', value: 'bse' },
+            { label: '中国证券监督管理委员会 (CSRC)', value: 'csrc' },
           ]}
         />
       </div>

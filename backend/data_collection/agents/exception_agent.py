@@ -8,7 +8,7 @@ import os
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_PER_SOURCE_TIMEOUT = 900  # 15 min per source
+_DEFAULT_PER_SOURCE_TIMEOUT = 180  # 3 min per source (was 900s)
 
 
 class RetryHandler:
@@ -23,10 +23,10 @@ class RetryHandler:
     RETRY_DELAY = 5
 
     def _source_timeout(self, config: dict) -> float:
-        """Per-source timeout, scaled by max_pages (min 300s, configurable)."""
+        """Per-source timeout, scaled by max_pages (min 60s, configurable)."""
         base = float(os.getenv("CRAWL_SOURCE_TIMEOUT_SECONDS", str(_DEFAULT_PER_SOURCE_TIMEOUT)))
         max_pages = config.get("max_pages", 5)
-        return max(base, max_pages * 120)
+        return max(base, max_pages * 20)
 
     async def execute_with_retry(self, scraper_fn, config: dict) -> dict:
         """Execute scraper with timeout and exponential backoff retry.

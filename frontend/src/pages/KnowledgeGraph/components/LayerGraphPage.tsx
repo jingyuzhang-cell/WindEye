@@ -554,7 +554,7 @@ const LayerGraphPage: React.FC<LayerGraphPageProps> = ({ config }) => {
       {/* Graph Canvas */}
       <Card
         size="small"
-        bodyStyle={{ padding: 0 }}
+        styles={{ body: { padding: 0 } }}
         style={{ marginBottom: 16, overflow: 'hidden' }}
         extra={
           <Space>
@@ -742,8 +742,8 @@ const LayerGraphPage: React.FC<LayerGraphPageProps> = ({ config }) => {
             },
           ]}
           size="small"
-          rowKey={function (_: any, idx: number) {
-            return String(idx);
+          rowKey={(_: any, idx: number | undefined) => {
+            return String(idx ?? 0);
           }}
           pagination={{ pageSize: 10 }}
         />

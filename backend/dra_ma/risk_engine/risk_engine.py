@@ -1023,29 +1023,44 @@ class RiskAnalysisEngine:
         anomalies: list[dict],
         compliance_matches: list[dict],
     ) -> dict[str, Any]:
-        """Stage 5: Generate structured risk report."""
-        try:
-            system = PromptLoader.render_reporter_system()
-            user = PromptLoader.render_reporter_user(
-                trigger_info=json.dumps({"query": query, "trigger_event": trigger_event}, ensure_ascii=False),
-                network_summary=json.dumps({"node_count": node_count, "edge_count": edge_count}, ensure_ascii=False),
-                risk_paths=json.dumps(risk_paths, ensure_ascii=False),
-                anomalies=json.dumps(anomalies, ensure_ascii=False),
-                compliance_matches=json.dumps(compliance_matches, ensure_ascii=False),
-            )
-            raw = await call_llm(
-                system=system, user=user,
-                temperature=0.3, response_format={"type": "json_object"},
-            )
-            return json.loads(raw) if raw else {}
-        except Exception as exc:
-            logger.exception("[reporting] Failed: %s", exc)
-            return {
-                "executive_summary": f"报告生成异常: {exc}",
-                "overall_risk_level": "medium",
-                "markdown_report": "",
-                "recommendations": [],
-            }
+        """Compatibility report for deprecated endpoints; no report LLM."""
+        high_count = sum(1 for path in risk_paths if path.get("risk_level") == "high")
+        medium_count = sum(1 for path in risk_paths if path.get("risk_level") == "medium")
+        level = "high" if high_count else "medium" if medium_count else "low"
+        if node_count <= 1 or edge_count <= 0:
+            level = "insufficient_evidence"
+        summary = (
+            f"基于现有知识图谱证据，共检索 {node_count} 个节点、{edge_count} 条关系，"
+            f"识别高风险路径 {high_count} 条、中风险路径 {medium_count} 条。"
+        )
+        if level == "insufficient_evidence":
+            summary = "现有图谱节点或关系证据不足，无法形成稳定风险结论。"
+        recommendations = [{
+            "action": "复核图谱证据并持续监测",
+            "department": "协同治理专班",
+            "urgency": "normal",
+            "reasoning": "兼容接口仅输出固定证据模板，不新增无依据结论",
+        }]
+        markdown = "\n".join([
+            "# 协同治理风险报告",
+            "",
+            "## 核心摘要",
+            "",
+            summary,
+            "",
+            "## 证据统计",
+            "",
+            f"- 节点：{node_count}",
+            f"- 关系：{edge_count}",
+            f"- 风险路径：{len(risk_paths)}",
+            f"- 法规匹配：{len(compliance_matches)}",
+        ])
+        return {
+            "executive_summary": summary,
+            "overall_risk_level": level,
+            "markdown_report": markdown,
+            "recommendations": recommendations,
+        }
 
     # ── Helpers ──────────────────────────────────────────────────────
 

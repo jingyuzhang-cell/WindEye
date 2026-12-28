@@ -21,27 +21,11 @@ _roles = [
     },
     {
         "id": 2,
-        "roleCode": "analyst",
-        "roleName": "分析师",
-        "description": "图谱查询、分析、上传与导出",
+        "roleCode": "user",
+        "roleName": "普通用户",
+        "description": "全部系统权限，可使用所有功能",
         "status": 1,
         "sortOrder": 2,
-    },
-    {
-        "id": 3,
-        "roleCode": "auditor",
-        "roleName": "审核员",
-        "description": "只读访问与审计日志查看",
-        "status": 1,
-        "sortOrder": 3,
-    },
-    {
-        "id": 4,
-        "roleCode": "readonly",
-        "roleName": "只读用户",
-        "description": "图谱与报告只读访问",
-        "status": 1,
-        "sortOrder": 4,
     },
 ]
 
@@ -91,26 +75,12 @@ _users = [
             {"id": 1, "roleCode": "admin", "roleName": "管理员"},
         ],
     },
-    {
-        "id": 2,
-        "username": "analyst-demo",
-        "realName": "分析师示例",
-        "email": "analyst@windeye.local",
-        "phone": None,
-        "department": "风险分析部",
-        "status": 1,
-        "lastLoginAt": None,
-        "createdAt": datetime.now(timezone.utc).isoformat(),
-        "roles": [
-            {"id": 2, "roleCode": "analyst", "roleName": "分析师"},
-        ],
-    },
 ]
 
 _operation_logs: list[dict] = []
 _api_logs: list[dict] = []
 _configs: list[dict] = []
-_builtin_role_codes = {"admin", "analyst", "auditor", "readonly"}
+_builtin_role_codes = {"admin", "user"}
 
 
 def _role_info(role_id: int) -> dict | None:
@@ -333,9 +303,14 @@ def list_operation_logs(page: int, page_size: int) -> dict:
     }
 
 
-def list_api_logs(page: int, page_size: int) -> dict:
+def list_api_logs(page: int, page_size: int, statusCode: int | None = None, success: bool | None = None) -> dict:
     with _lock:
         rows = list(reversed(deepcopy(_api_logs)))
+    # Apply filters
+    if statusCode is not None:
+        rows = [r for r in rows if r.get('statusCode') == statusCode]
+    if success is not None:
+        rows = [r for r in rows if r.get('success') == success]
     offset = (page - 1) * page_size
     return {
         "success": True,

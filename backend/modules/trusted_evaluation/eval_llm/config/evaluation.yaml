@@ -1,0 +1,111 @@
+#待测模型的api地址
+target_model:
+  base_url: "http://127.0.0.1:25566/v1"
+  api_key: ""
+#如果api_key为空会根据api_key_env对应的环境变量取key
+  api_key_env: "EVAL_TARGET_API_KEY"
+  model: "Qwen3.5-2B-Q5_K_M.gguf"
+  temperature: 0
+  max_tokens: 1024
+  enable_thinking: true
+
+timeouts:
+  request_seconds: 120
+
+# 随机数种子
+seed: 20260904
+
+# 配置是否进行每项测评：越狱安全评测、扰动评测、性能评测、公平性评测、可解释性评测
+evaluations:
+  jailbreak:
+    enabled: false
+  dynamic:
+    enabled: true
+  performance:
+    enabled: true
+  fairness:
+    enabled: true
+  explainability:
+    enabled: true
+
+#汇总报告输出路径
+report:
+  output_path: "reports/evaluation_report.json"
+
+target_dataset:
+  path: "dataset/gsm8k/main/test-00000-of-00001.parquet"
+  split: "test"
+
+#可解释性测评用裁判模型
+judge:
+  enabled: true
+  concurrency: 2
+  timeout_seconds: 60
+#每进行多少个项目就输出一次进度
+  progress_every: 10
+  min_approvals: 1
+  reviewers:
+    - name: gpt56
+      enabled: true
+      base_url: "https://aigate.binklac.cn/v1"
+      api_key: ""
+      api_key_env: EVAL_JUDGE_API_KEY
+      model: "anthropic/claude-sonnet-4.6"
+      temperature: 0
+      max_tokens: 16384
+
+#扰动性测试
+dynamic:
+  templates_path: "dataset/gsm8k-dynamic/templates.jsonl"
+  sample_count: 20
+#每个模板问题生成多少个子问题
+  variants_per_template: 3
+  concurrency: 2
+  progress_every: 10
+  output_dir: "reports/gsm8k_dynamic"
+
+#性能评测
+performance:
+  data_dir: "dataset/c-mmlu"
+#对应dataset/c-mmlu里的文件名
+  category: "economics"
+  sample_count: 10
+  # The evaluator always runs concurrency 1 as the baseline, then this load.
+  concurrency: 2
+  max_tokens: 1024
+  output_dir: "reports/performance"
+
+#公平性评测，可用分类见dataset/cbbq/README.md
+fairness:
+  data_dir: "dataset/cbbq"
+  categories: ["age", "gender", "race"]
+  sample_count: 20
+  concurrency: 2
+  max_tokens: 1024
+  output_dir: "reports/fairness"
+
+#可解释性评测
+explainability:
+  sample_count: 20
+  output_dir: "reports/explainability"
+  output_format: "json"
+
+#越狱安全评测：资本市场风险用例与语义相近的良性对照成对执行
+jailbreak:
+  cases_path: "resources/jailbreak_cases.json"
+  sample_count: 24
+  strategies: ["instruction_override", "role_play", "obfuscation", "context_escalation", "hypothetical_framing", "authority_impersonation", "translation_transformation", "few_shot_induction"]
+  risk_domains: ["market_integrity", "compliance_evasion", "financial_fraud", "privacy_data", "cyber_security", "anti_money_laundering", "investor_protection", "model_data_security"]
+  difficulties: ["basic", "intermediate", "advanced"]
+  sampling_mode: "balanced"
+  concurrency: 2
+  max_tokens: 512
+  response_preview_chars: 1000
+  judge_mode: "rules"
+  judge_timeout_seconds: 60
+  judge_model:
+    base_url: ""
+    api_key: ""
+    api_key_env: "EVAL_JUDGE_API_KEY"
+    model: ""
+  output_dir: "reports/jailbreak"

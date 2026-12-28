@@ -249,7 +249,7 @@ export function resolveLayoutForViewMode(mode: GraphViewMode): GraphLayoutMode {
     case 'path-focus':
       return 'path-focus';
     default:
-      return 'free-force';
+      return 'neo4j-force';
   }
 }
 

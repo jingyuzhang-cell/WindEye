@@ -18,7 +18,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from core.database import Neo4jClient
-from kg_query.analytics import risk_path_enumeration as rpe
 from new_report.code.online_community_report_engine import OnlineCommunityReportEngine
 from new_report.code.online_perspective_builder import OnlinePerspectiveBuilder
 from new_report.code.online_report_context_builder import OnlineReportContextBuilder
@@ -53,6 +52,10 @@ class RiskConstraints(BaseModel):
 class CommunityDiscoveryRequest(BaseModel):
     seedNames: list[str] = Field(default_factory=list)
     seedIds: list[str] = Field(default_factory=list)
+    # 共享子图入参：传入时跳过 Neo4j 查询，直接内存群体发现（Phase 2）
+    subgraph: dict[str, Any] | None = Field(
+        default=None, description="{nodes, edges}：已构建的证据子图（传入时不访问 Neo4j）",
+    )
     autoSelectSeeds: bool = Field(default=False)
     topKSeeds: int = Field(default=5)
     seedSelectionMode: str = Field(default="risk_score")
@@ -73,6 +76,10 @@ class CommunityDiscoveryRequest(BaseModel):
 class RiskPathsRequest(BaseModel):
     seedNames: list[str] = Field(default_factory=list)
     seedIds: list[str] = Field(default_factory=list)
+    # 共享子图入参：传入时跳过 expand_subgraph，直接内存传导（Phase 2）
+    subgraph: dict[str, Any] | None = Field(
+        default=None, description="{nodes, edges}：已构建的证据子图（传入时不访问 Neo4j）",
+    )
     maxHop: int = Field(default=3, ge=1, le=5)
     maxPathLength: int = Field(default=4, ge=2, le=8)
     method: str = Field(default="auto")
@@ -127,6 +134,11 @@ class ComplianceReportRequest(BaseModel):
     roundId: int = Field(default=1)
 
 
+class AnalysisReportExportRequest(BaseModel):
+    analysisId: str = Field(min_length=5, max_length=96)
+    includeDownloadUrl: bool = Field(default=True)
+
+
 class PublicGovernanceBaseRequest(BaseModel):
     subjectName: str = Field(default="")
     subjectId: str = Field(default="")
@@ -135,7 +147,10 @@ class PublicGovernanceBaseRequest(BaseModel):
 
 
 class PublicCommunityDiscoveryRequest(PublicGovernanceBaseRequest):
-    pass
+    # Existing public-route defaults stay unchanged. The partner adapter can
+    # explicitly request a different graph cap and key-member count.
+    maxNodes: int = Field(default=1000, ge=10, le=5000)
+    keyMemberLimit: int = Field(default=8, ge=1, le=500)
 
 
 class PublicRiskPathsRequest(PublicGovernanceBaseRequest):
@@ -220,7 +235,6 @@ def _node_name(node: dict[str, Any]) -> str:
         node.get("name")
         or node.get("label")
         or props.get("name")
-        or props.get("COMPANYNm")
         or props.get("COMPANY_NM")
         or props.get("PERSON_NM")
         or props.get("title")
@@ -801,36 +815,6 @@ def _load_offline_community_reports(limit: int = 6) -> list[dict[str, Any]]:
     return items[:limit]
 
 
-def _build_compliance_indicators(risk_paths: list[dict[str, Any]], community_count: int) -> dict[str, Any]:
-    high = sum(1 for path in risk_paths if str(path.get("riskLevel", "")).lower() == "high")
-    medium = sum(1 for path in risk_paths if str(path.get("riskLevel", "")).lower() == "medium")
-    low = sum(1 for path in risk_paths if str(path.get("riskLevel", "")).lower() == "low")
-    max_score = max([int(path.get("score") or 0) for path in risk_paths] or [0])
-    total_score = max(0, 100 - min(45, high * 4 + medium * 2 + max_score // 10))
-    return {
-        "totalScore": total_score,
-        "riskLevel": "high" if high or max_score >= 80 else ("medium" if medium or max_score >= 60 else "low"),
-        "level1": [
-            {"name": "风险路径可解释性", "weight": 0.35, "score": max(60, total_score - 5)},
-            {"name": "社区结构稳定性", "weight": 0.30, "score": max(55, total_score - min(20, community_count // 2))},
-            {"name": "治理闭环充分性", "weight": 0.35, "score": total_score},
-        ],
-        "level2": [
-            {"parent": "风险路径可解释性", "name": "高风险路径识别", "score": max(50, 100 - high * 5)},
-            {"parent": "风险路径可解释性", "name": "跨社区传导识别", "score": max(50, 100 - community_count)},
-            {"parent": "社区结构稳定性", "name": "主体群体覆盖", "score": min(100, 70 + community_count)},
-            {"parent": "治理闭环充分性", "name": "治理动作可执行性", "score": total_score},
-        ],
-        "level3": [
-            {"name": "高风险路径数量", "value": high},
-            {"name": "中风险路径数量", "value": medium},
-            {"name": "低风险路径数量", "value": low},
-            {"name": "最高路径分数", "value": max_score},
-            {"name": "社区数量", "value": community_count},
-        ],
-    }
-
-
 def _subgraph_counts(subgraph: dict[str, Any]) -> tuple[int, int]:
     nodes = subgraph.get("nodes") if isinstance(subgraph.get("nodes"), list) else []
     edges = subgraph.get("edges") if isinstance(subgraph.get("edges"), list) else []
@@ -1060,6 +1044,101 @@ def _build_compliance_report(req: ComplianceReportRequest) -> dict[str, Any]:
     return OnlineCommunityReportEngine().generate(context, bundle, req)
 
 
+def _adapt_memory_community_result(
+    detect: dict[str, Any],
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    seed_names: list[str],
+    seed_ids: list[str],
+) -> dict[str, Any]:
+    """把 CommunityDiscoveryTool.detect_communities 的内存结果适配成
+    discover_seeded_communities 兼容结构（供 _build_response 消费）。"""
+    communities = detect.get("communities") or []
+    entity_map: dict[str, dict[str, Any]] = {}
+    for comm in communities:
+        cid = str(comm.get("community_id") or "")
+        for member in comm.get("members") or []:
+            member_id = str(member.get("id") or member.get("name") or "")
+            if member_id:
+                entity_map[member_id] = {
+                    "community_id": cid,
+                    "community_size": comm.get("size", 0),
+                    "member": member,
+                }
+
+    seed_nodes = [
+        {
+            "id": seed_id or "",
+            "name": seed_name,
+            "labels": ["COMPANY"],
+            "properties": {"name": seed_name},
+        }
+        for seed_name, seed_id in zip(seed_names, list(seed_ids) + [""] * len(seed_names))
+    ]
+    seed_community_id = None
+    for seed_name in seed_names:
+        cid = next(
+            (
+                str(member.get("community_id"))
+                for member in entity_map.values()
+                if str(member.get("member", {}).get("name") or "") == seed_name
+            ),
+            None,
+        )
+        if cid:
+            seed_community_id = cid
+            break
+
+    community_graph = {
+        "nodes": [
+            {
+                "id": f"community-{comm.get('community_id')}",
+                "labels": ["Community"],
+                "properties": {
+                    "name": comm.get("name") or f"群体 {comm.get('community_id')}",
+                    "size": comm.get("size", 0),
+                    "community_id": comm.get("community_id"),
+                },
+            }
+            for comm in communities
+        ],
+        "edges": [],
+    }
+    community_edges: list[dict[str, Any]] = []
+    for edge in edges:
+        src = str(edge.get("source") or edge.get("start") or "")
+        tgt = str(edge.get("target") or edge.get("end") or "")
+        src_cid = (entity_map.get(src) or {}).get("community_id")
+        tgt_cid = (entity_map.get(tgt) or {}).get("community_id")
+        if src_cid and tgt_cid and src_cid != tgt_cid:
+            community_edges.append({
+                "source": f"community-{src_cid}",
+                "target": f"community-{tgt_cid}",
+                "relation": "BRIDGE",
+                "label": "跨群体连接",
+            })
+
+    return {
+        "success": True,
+        "seed_nodes": seed_nodes,
+        "candidate_seeds": [],
+        "selected_seed_ids": seed_ids,
+        "seed_selection": {},
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+        "community_count": len(communities),
+        "seed_community_id": seed_community_id,
+        "selected_method": detect.get("selected_method", "wcc"),
+        "fallback_reason": detect.get("fallback_reason"),
+        "communities": communities,
+        "entity_community_map": entity_map,
+        "connected_subgraph": {"nodes": nodes, "edges": edges},
+        "community_graph": community_graph,
+        "community_edges": community_edges,
+        "subgraph": {"nodes": nodes, "edges": edges},
+    }
+
+
 def _build_response(
     result: dict,
     req: CommunityDiscoveryRequest,
@@ -1099,7 +1178,17 @@ def _build_response(
         "entityResolution": entity_resolution or {},
     }
 
-    # If full mode, populate detailed fields
+    # Always include connectedSubgraph for frontend member-graph rendering
+    response.update({
+        "connectedSubgraph": {
+            "nodeCount": result.get("node_count", 0),
+            "edgeCount": result.get("edge_count", 0),
+            "nodes": result.get("connected_subgraph", {}).get("nodes", []),
+            "edges": result.get("connected_subgraph", {}).get("edges", []),
+        },
+    })
+
+    # If full mode, populate additional detailed fields
     if req.responseMode == "full":
         response.update({
             "communities": result.get("communities", []),
@@ -1108,12 +1197,6 @@ def _build_response(
                 "defaultView": "community_graph",
                 "suggestedLayout": "clustered_force",
                 "highlightCommunityId": result.get("seed_community_id"),
-            },
-            "connectedSubgraph": {
-                "nodeCount": result.get("node_count", 0),
-                "edgeCount": result.get("edge_count", 0),
-                "nodes": result.get("connected_subgraph", {}).get("nodes", []),
-                "edges": result.get("connected_subgraph", {}).get("edges", []),
             },
         })
 
@@ -1167,7 +1250,7 @@ def _simplify_public_community_response(
         or target_community.get("title")
         or (f"{subject['name']}关联群体" if subject.get("name") else f"社区 {target_community_id}")
     )
-    key_members = _collect_key_members(entity_map, target_community_id)
+    key_members = _collect_key_members(entity_map, target_community_id, limit=req.keyMemberLimit)
 
     data: dict[str, Any] = {
         "subject": subject,
@@ -1226,11 +1309,16 @@ def _simplify_public_risk_paths_response(
     data: dict[str, Any] = {
         "subject": subject,
         "paths": simplified_paths,
+        "subgraph": {
+            "nodes": payload.get("subgraphNodes", []),
+            "edges": payload.get("subgraphEdges", []),
+        },
     }
     if response_mode == "full":
         data["communityDiscovery"] = payload.get("communityDiscovery") or {}
         data["communityPaths"] = payload.get("communityRiskPaths") or []
         data["viewModel"] = payload.get("viewModel") or {}
+        data["riskTransmission"] = payload.get("riskTransmission") or {}
 
     high_count = sum(1 for item in simplified_paths if item.get("riskLevel") == "high")
     medium_count = sum(1 for item in simplified_paths if item.get("riskLevel") == "medium")
@@ -1305,6 +1393,12 @@ def _simplify_main_compliance_response(
         "subject": subject,
         "riskLevel": str(compliance.get("riskLevel") or indicators.get("riskLevel") or "unknown"),
         "totalScore": indicators.get("totalScore") or compliance.get("score"),
+        "indicators": {
+            "level1": indicators.get("level1", []) if isinstance(indicators, dict) else [],
+            "level2": indicators.get("level2", []) if isinstance(indicators, dict) else [],
+            "level3": indicators.get("level3", []) if isinstance(indicators, dict) else [],
+        },
+        "executiveSummary": report.get("executiveSummary"),
         "report": {
             "reportId": payload.get("reportId"),
             "title": report.get("title"),
@@ -1323,6 +1417,7 @@ def _simplify_main_compliance_response(
         },
         "entityResolution": entity_resolution,
         "warnings": payload.get("warnings") if isinstance(payload.get("warnings"), list) else [],
+        "deprecated": True,
     }
 
 
@@ -1365,6 +1460,11 @@ def _simplify_public_compliance_response(
             "totalScore": indicators.get("totalScore") or compliance.get("score"),
             "summary": report.get("executiveSummary"),
         },
+        "complianceIndicators": {
+            "level1": indicators.get("level1", []) if isinstance(indicators, dict) else [],
+            "level2": indicators.get("level2", []) if isinstance(indicators, dict) else [],
+            "level3": indicators.get("level3", []) if isinstance(indicators, dict) else [],
+        },
         "complianceAssessment": {
             "matchedRuleCount": len(compliance.get("matchedRules", [])) if isinstance(compliance.get("matchedRules"), list) else 0,
             "violationCount": len(compliance.get("violations", [])) if isinstance(compliance.get("violations"), list) else 0,
@@ -1379,10 +1479,16 @@ def _simplify_public_compliance_response(
             "download": _extract_report_download(export_files),
         },
     }
+    # ── Upstream data: subgraph / communities / risk paths ──
+    community_result = payload.get("communityResult") if isinstance(payload.get("communityResult"), dict) else {}
+    risk_result = payload.get("riskResult") if isinstance(payload.get("riskResult"), dict) else {}
+    data["subgraph"] = community_result.get("subgraph") or risk_result.get("subgraph") or {}
+    data["communities"] = community_result.get("communities") or []
+    data["riskPaths"] = risk_result.get("riskPaths") or payload.get("riskPaths") or []
+
     if response_mode == "full":
         data["pipelineTrace"] = payload.get("pipelineTrace") or {}
         data["reportSections"] = report.get("reportSections") or []
-        data["riskPaths"] = payload.get("riskPaths") or []
         data["communityRiskPaths"] = payload.get("communityRiskPaths") or []
 
     return {
@@ -1396,6 +1502,7 @@ def _simplify_public_compliance_response(
             "exported": bool(export_files.get("docx")),
         },
         "warnings": payload.get("warnings") if isinstance(payload.get("warnings"), list) else [],
+        "deprecated": True,
     }
 
 
@@ -1410,8 +1517,14 @@ def community_discovery(req: CommunityDiscoveryRequest):
     subgraph, detects communities (WCC / Louvain / HGT-GKMeans with
     fallback chain), and returns a community graph suitable for
     two-level zoom visualization.
+
+    Phase 2：传入 ``subgraph``（{nodes, edges}）时跳过 Neo4j 查询，
+    直接内存群体发现（detect_communities），结果走统一缓存。
     """
-    from kg_query.analytics.graph_analytics import GraphAnalytics
+    from services.governance_compute_service import (
+        extract_subgraph_payload,
+        get_or_compute_community,
+    )
 
     t0 = time.perf_counter()
 
@@ -1422,14 +1535,33 @@ def community_discovery(req: CommunityDiscoveryRequest):
     seed_ids = entity_resolution["resolvedSeedIds"]
 
     logger.info(
-        "[CommunityAPI] requestedSeedNames=%s resolvedSeedNames=%s seedIds=%s method=%s maxHop=%s mode=%s",
+        "[CommunityAPI] requestedSeedNames=%s resolvedSeedNames=%s seedIds=%s method=%s maxHop=%s mode=%s subgraph=%s",
         entity_resolution.get("requestedSeedNames", []),
         seed_names,
         seed_ids,
         req.method,
         req.maxHop,
         req.communityMode,
+        req.subgraph is not None,
     )
+
+    if req.subgraph:
+        # ── 内存路径：不访问 Neo4j ──
+        nodes, edges, subgraph_hash = extract_subgraph_payload(req.subgraph)
+        detect, from_cache = get_or_compute_community(
+            nodes, edges,
+            method=req.method,
+            min_community_size=req.minCommunitySize,
+        )
+        result = _adapt_memory_community_result(detect, nodes, edges, seed_names, seed_ids)
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        response = _build_response(result, req, elapsed_ms, entity_resolution=entity_resolution)
+        response["fromCache"] = from_cache
+        response["subgraphHash"] = subgraph_hash
+        response["neo4jQueries"] = 0
+        return response
+
+    from kg_query.analytics.graph_analytics import GraphAnalytics
 
     analytics = GraphAnalytics(db_client=_client())
     result = analytics.discover_seeded_communities(
@@ -1482,23 +1614,16 @@ def community_discovery(req: CommunityDiscoveryRequest):
 
 @router.post("/risk-paths")
 def risk_paths(req: RiskPathsRequest):
-    """Discover risk transmission paths from seed entities.
-
-    Extracts the k-hop connected subgraph, optionally detects communities,
-    enumerates multi-hop risk paths via BFS, scores and ranks them, and
-    returns node-level paths, community-level paths, and a frontend
-    view model for highlighting.
-    """
-    from kg_query.analytics.graph_analytics import GraphAnalytics
+    """Analyze deterministic risk transmission from resolved seed entities."""
+    from api.graph_routes import LAYER_LABEL_MAP, expand_subgraph
+    from risk_transmission import get_risk_transmission_service
 
     t0 = time.perf_counter()
-
     seed_names = [s.strip() for s in req.seedNames if s and s.strip()]
     seed_ids = [s.strip() for s in req.seedIds if s and s.strip()]
     entity_resolution = _resolve_seed_entities(seed_names, seed_ids, preferred_type="COMPANY")
     seed_names = entity_resolution["resolvedSeedNames"]
     seed_ids = entity_resolution["resolvedSeedIds"]
-
     if not seed_names and not seed_ids:
         return {
             "success": False,
@@ -1507,183 +1632,239 @@ def risk_paths(req: RiskPathsRequest):
             "entityResolution": entity_resolution,
         }
 
-    logger.info(
-        "[RiskPathAPI] requestedSeedNames=%s resolvedSeedNames=%s seedIds=%s maxHop=%s maxPathLength=%s "
-        "includeCommDisc=%s method=%s",
-        entity_resolution.get("requestedSeedNames", []),
-        seed_names,
-        seed_ids,
-        req.maxHop,
-        req.maxPathLength,
-        req.includeCommunityDiscovery, req.method,
-    )
+    center_ids = list(seed_ids)
+    for item in entity_resolution.get("resolvedEntities", []):
+        kg_id = str(item.get("kgNodeId", "") or item.get("kg_node_id", "")).strip()
+        if kg_id:
+            center_ids.append(kg_id)
+    center_ids = list(dict.fromkeys(center_ids))
 
-    analytics = GraphAnalytics(db_client=_client())
-
-    # ── 1. Subgraph extraction + optional community discovery ──
-    comm_result = analytics.discover_seeded_communities(
-        seed_names=seed_names,
-        seed_ids=seed_ids,
-        max_hop=req.maxHop,
-        method=req.method,
-        min_community_size=2,
-        path_limit=req.subgraphPathLimit,
-        max_nodes=500,  # generous cap for path enumeration
-        relation_whitelist=req.riskRelationWhitelist,
-        community_mode=req.communityMode,
-    )
-
-    if not comm_result.get("success"):
-        return {
-            "success": False,
-            "traceId": f"trc-{int(time.time() * 1000)}",
-            "error": comm_result.get("error", "Subgraph extraction failed"),
-            "entityResolution": entity_resolution,
-        }
-
-    connected = comm_result.get("connected_subgraph", {})
-    subgraph_nodes = connected.get("nodes", [])
-    subgraph_edges = connected.get("edges", [])
-    seed_nodes = comm_result.get("seed_nodes", [])
-
-    if not subgraph_nodes:
-        elapsed_ms = int((time.perf_counter() - t0) * 1000)
-        return {
-            "success": True,
-            "traceId": f"trc-{int(time.time() * 1000)}",
-            "elapsedMs": elapsed_ms,
-            "summary": {
-                "seedNodeCount": len(seed_nodes),
-                "nodeCount": 0,
-                "edgeCount": 0,
-                "communityCount": comm_result.get("community_count", 0),
-                "candidatePathCount": 0,
-                "riskPathCount": 0,
-                "highRiskCount": 0,
-                "mediumRiskCount": 0,
-                "lowRiskCount": 0,
-            },
-            "seedNodes": seed_nodes,
-            "communityDiscovery": None,
-            "riskPaths": [],
-            "communityRiskPaths": [],
-            "viewModel": {},
-            "warnings": ["No connected subgraph found for seed nodes"],
-            "entityResolution": entity_resolution,
-        }
-
-    # ── 2. Resolve seed IDs ──
-    resolved_seed_ids = [
-        str(n.get("id", "")) for n in seed_nodes if n.get("id")
-    ]
-    if not resolved_seed_ids:
-        # Fallback: use connected subgraph node IDs that match seed names
-        resolved_seed_ids = [
-            str(n.get("id", ""))
-            for n in subgraph_nodes
-            if n.get("id")
-        ][:10]
-
-    # ── 3. Build node_map for path description ──
-    node_map = rpe.build_node_map(subgraph_nodes)
-
-    # ── 4. Build entity_community_map ──
-    entity_map_raw = comm_result.get("entity_community_map", {})
-    entity_community_map = _flatten_entity_community_map(entity_map_raw, resolved_seed_ids)
-
-    # ── 5. Enumerate multi-hop risk paths ──
-    raw_paths = rpe.enumerate_multi_hop_risk_paths(
-        nodes=subgraph_nodes,
-        edges=subgraph_edges,
-        seed_ids=resolved_seed_ids,
-        max_path_length=req.maxPathLength,
-        max_branch=req.maxBranchPerNode,
-        relation_whitelist=req.riskRelationWhitelist if req.riskRelationWhitelist else None,
-    )
-
-    # ── 6. Score and enrich paths ──
-    scored_paths = rpe.score_risk_paths(
-        raw_paths=raw_paths,
-        node_map=node_map,
-        entity_community_map=entity_community_map,
-        max_path_length=req.maxPathLength,
-    )
-
-    # ── 7. Filter and limit ──
-    filtered = [p for p in scored_paths if p["score"] >= req.minRiskScore]
-    limited = filtered[:req.riskPathLimit]
-
-    # ── 8. Build community risk paths ──
-    community_risk_paths: list[dict] = []
-    if req.includeCommunityPath:
-        community_risk_paths = rpe.build_community_risk_paths(limited)
-
-    # ── 9. Build view model ──
-    view_model = rpe.build_view_model(limited)
-
-    # ── 10. Build summary ──
-    high_count = sum(1 for p in limited if p["risk_level"] == "high")
-    med_count = sum(1 for p in limited if p["risk_level"] == "medium")
-    low_count = sum(1 for p in limited if p["risk_level"] == "low")
-
-    summary = {
-        "seedNodeCount": len(seed_nodes),
-        "nodeCount": len(subgraph_nodes),
-        "edgeCount": len(subgraph_edges),
-        "communityCount": comm_result.get("community_count", 0),
-        "candidatePathCount": len(raw_paths),
-        "riskPathCount": len(limited),
-        "highRiskCount": high_count,
-        "mediumRiskCount": med_count,
-        "lowRiskCount": low_count,
-    }
-
-    # ── 11. Build community discovery summary ──
-    community_discovery: dict | None = None
-    if req.includeCommunityDiscovery:
-        community_discovery = {
-            "seedCommunityId": comm_result.get("seed_community_id"),
-            "selectedMethod": comm_result.get("selected_method", ""),
-            "communityCount": comm_result.get("community_count", 0),
-            "communityGraph": _to_camel(comm_result.get("community_graph", {})),
-            "entityCommunityMap": entity_community_map,
-        }
-
-    # ── 12. Build warnings ──
-    warnings: list[str] = []
-    fallback = comm_result.get("fallback_reason")
-    if fallback:
-        warnings.append(fallback)
-    if len(raw_paths) == 0:
-        warnings.append("未找到任何风险传导路径，可能是子图节点过少或关系类型不在风险白名单中。")
-    if len(filtered) < len(scored_paths):
-        warnings.append(
-            f"已过滤 {len(scored_paths) - len(filtered)} 条低分路径 (minRiskScore={req.minRiskScore})"
+    # ── Phase 2 内存路径：传入 subgraph 时跳过 expand_subgraph（不访问 Neo4j）──
+    if req.subgraph:
+        from services.governance_compute_service import (
+            extract_subgraph_payload,
+            get_or_compute_transmission,
         )
 
-    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        subgraph_nodes, subgraph_edges, subgraph_hash = extract_subgraph_payload(req.subgraph)
+        known_node_ids: dict[str, str] = {}
+        for node in subgraph_nodes:
+            node_id = str(node.get("id") or node.get("element_id") or "").strip()
+            props = node.get("properties") or {}
+            for key in ("name", "label", "title", "COMPANY_NM", "zh_name"):
+                name = str(node.get(key, "") or props.get(key, "") or "").strip()
+                if node_id and name and name not in known_node_ids:
+                    known_node_ids[name] = node_id
 
+        # 内存路径：种子名以子图节点为准（不依赖图谱 resolver 的规范化结果）
+        original_seed_names = [s.strip() for s in req.seedNames if s and s.strip()]
+        subgraph_name_set = set(known_node_ids.keys())
+        effective_seeds = [s for s in seed_names if s in subgraph_name_set]
+        if not effective_seeds:
+            effective_seeds = [s for s in original_seed_names if s in subgraph_name_set]
+        if not effective_seeds:
+            effective_seeds = list(known_node_ids.keys())[:5]
+        seed_names = effective_seeds
+
+        transmission, from_cache = get_or_compute_transmission(
+            subgraph_nodes, subgraph_edges, seed_names,
+            max_depth=max(1, min(req.maxHop, 5)),
+            max_rounds=8,
+            max_nodes=1000,
+            max_paths=min(req.riskPathLimit, 100),
+            known_node_ids=known_node_ids,
+        )
+        return _build_risk_paths_response(
+            req, transmission, subgraph_nodes, subgraph_edges,
+            seed_names, known_node_ids, entity_resolution,
+            t0=t0, from_cache=from_cache, subgraph_hash=subgraph_hash,
+        )
+
+    subgraph_result = expand_subgraph(
+        db=_client(),
+        center_ids=center_ids,
+        depth=max(1, min(req.maxHop, 5)),
+        node_limit=1000,
+        edge_limit=4000,
+        relation_whitelist=req.riskRelationWhitelist or None,
+        layer_whitelist=list(LAYER_LABEL_MAP.keys()),
+        expansion_policy="safe_default",
+    )
+    subgraph_nodes = subgraph_result.get("nodes", [])
+    subgraph_edges = subgraph_result.get("edges", [])
+
+    known_node_ids: dict[str, str] = {}
+    for node in subgraph_nodes:
+        node_id = str(node.get("id") or node.get("element_id") or "").strip()
+        props = node.get("properties") or {}
+        for key in ("name", "label", "title", "COMPANY_NM", "zh_name"):
+            name = str(node.get(key, "") or props.get(key, "") or "").strip()
+            if node_id and name and name not in known_node_ids:
+                known_node_ids[name] = node_id
+
+    if not seed_names:
+        center_id_set = set(center_ids)
+        seed_names = [
+            name for name, node_id in known_node_ids.items()
+            if node_id in center_id_set
+        ][:10]
+
+    # ── 默认走证据子图内存传导 ──
+    # 旧实现用全图预载 analyze()：受 Cypher LIMIT 截断与关系方向缺陷影响，
+    # 起始主体常不在预载图中 → 恒为 0 路径（且首次预载耗时 100s+）。
+    # 直接在本次展开的证据子图（= 前端分层传导图视图）上计算，种子必然存在。
+    from services.governance_compute_service import get_or_compute_transmission
+
+    transmission: dict[str, Any] | None = None
+    from_cache = False
+    if subgraph_nodes:
+        try:
+            transmission, from_cache = get_or_compute_transmission(
+                subgraph_nodes, subgraph_edges, seed_names,
+                max_depth=max(1, min(req.maxHop, 5)),
+                max_rounds=8,
+                max_nodes=1000,
+                max_paths=min(req.riskPathLimit, 100),
+                known_node_ids=known_node_ids,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("[RiskPathAPI] 证据子图内存传导失败，回退全图预载模式")
+            transmission = None
+    if transmission is None:
+        try:
+            transmission = get_risk_transmission_service().analyze(
+                seed_names,
+                max_depth=max(1, min(req.maxHop, 5)),
+                max_rounds=8,
+                max_nodes=1000,
+                max_paths=min(req.riskPathLimit, 100),
+                known_node_ids=known_node_ids,
+            )
+            from_cache = False
+        except ValueError as exc:
+            return {
+                "success": False,
+                "traceId": f"trc-{int(time.time() * 1000)}",
+                "elapsedMs": int((time.perf_counter() - t0) * 1000),
+                "error": str(exc),
+                "entityResolution": entity_resolution,
+            }
+
+    paths = transmission.get("paths", [])
+    summary = transmission.get("summary", {})
+    enriched_paths = [{
+        "pathId": p.get("path_id", ""),
+        "riskLevel": p.get("risk_level", "medium"),
+        "score": float(p.get("score", 0)),
+        "confidence": float(p.get("confidence", 0)),
+        "pathType": p.get("path_type", "credit_risk_transmission"),
+        "nodeIds": p.get("node_ids", []),
+        "edgeIds": p.get("edge_ids", []),
+        "affectedEntities": p.get("affected_entities", []),
+        "pathDescription": p.get("path_description", ""),
+        "transmissionRound": p.get("transmission_round"),
+        "activated": p.get("activated"),
+    } for p in paths]
+    warnings = list(transmission.get("warnings", []))
+    warnings.extend(subgraph_result.get("warnings", []))
+    if summary.get("truncated"):
+        warnings.append("风险传导分析因达到节点上限而被截断")
+
+    return _build_risk_paths_response(
+        req, transmission, subgraph_nodes, subgraph_edges,
+        seed_names, known_node_ids, entity_resolution,
+        t0=t0, from_cache=from_cache, subgraph_hash=None,
+    )
+
+
+def _build_risk_paths_response(
+    req: RiskPathsRequest,
+    transmission: dict[str, Any],
+    subgraph_nodes: list[dict[str, Any]],
+    subgraph_edges: list[dict[str, Any]],
+    seed_names: list[str],
+    known_node_ids: dict[str, str],
+    entity_resolution: dict[str, Any],
+    *,
+    t0: float,
+    from_cache: bool,
+    subgraph_hash: str | None,
+) -> dict[str, Any]:
+    """组装风险传导 API 响应（内存路径与 Neo4j 路径共用）。"""
+    paths = transmission.get("paths", [])
+    summary = transmission.get("summary", {})
+    enriched_paths = [{
+        "pathId": p.get("path_id", ""),
+        "riskLevel": p.get("risk_level", "medium"),
+        "score": float(p.get("score", 0)),
+        "confidence": float(p.get("confidence", 0)),
+        "pathType": p.get("path_type", "credit_risk_transmission"),
+        "nodeIds": p.get("node_ids", []),
+        "edgeIds": p.get("edge_ids", []),
+        "affectedEntities": p.get("affected_entities", []),
+        "pathDescription": p.get("path_description", ""),
+        "transmissionRound": p.get("transmission_round"),
+        "activated": p.get("activated"),
+    } for p in paths]
+    warnings = list(transmission.get("warnings", []))
+    if summary.get("truncated"):
+        warnings.append("风险传导分析因达到节点上限而被截断")
+
+    elapsed_ms = int((time.perf_counter() - t0) * 1000)
     response_data = {
         "success": True,
         "traceId": f"trc-{int(time.time() * 1000)}",
         "elapsedMs": elapsed_ms,
-        "summary": summary,
-        "seedNodes": seed_nodes,
-        "communityDiscovery": community_discovery,
-        "riskPaths": _to_camel(limited) if req.includeNodePath else [],
-        "communityRiskPaths": _to_camel(community_risk_paths),
-        "viewModel": _to_camel(view_model),
+        "fromCache": from_cache,
+        "subgraphHash": subgraph_hash or "",
+        "summary": {
+            "seedNodeCount": len(seed_names),
+            "nodeCount": len(subgraph_nodes),
+            "edgeCount": len(subgraph_edges),
+            "communityCount": 0,
+            "candidatePathCount": len(paths),
+            "riskPathCount": len(paths),
+            "highRiskCount": sum(1 for p in paths if p.get("risk_level") == "high"),
+            "mediumRiskCount": sum(1 for p in paths if p.get("risk_level") == "medium"),
+            "lowRiskCount": sum(1 for p in paths if p.get("risk_level") == "low"),
+        },
+        "seedNodes": [
+            {"id": known_node_ids.get(seed, ""), "name": seed, "type": "COMPANY", "label": seed}
+            for seed in transmission.get("seedEntities", [])
+        ],
+        "communityDiscovery": None,
+        "riskPaths": enriched_paths if req.includeNodePath else [],
+        "communityRiskPaths": [],
+        "viewModel": {},
         "warnings": warnings,
         "entityResolution": entity_resolution,
+        "subgraphNodes": subgraph_nodes,
+        "subgraphEdges": subgraph_edges,
+        "riskTransmission": {
+            "algorithm": transmission.get("algorithm", "DyCreditTransmission"),
+            "paths": paths,
+            "nodes": transmission.get("nodes", []),
+            "edges": transmission.get("edges", []),
+            "rounds": [{
+                "round": r.get("round"),
+                "seedEntityCount": len(r.get("seedEntities", [])),
+                "newRiskEntityCount": len(r.get("newRiskEntities", [])),
+                "tripleCount": len(r.get("triples", [])),
+            } for r in transmission.get("rounds", [])],
+            "summary": {
+                "roundCount": summary.get("roundCount", 0),
+                "pathCount": summary.get("pathCount", 0),
+                "activatedEntityCount": summary.get("activatedEntityCount", 0),
+                "truncated": summary.get("truncated", False),
+            },
+            "warnings": transmission.get("warnings", []),
+        },
     }
-
     logger.info(
-        "[RiskPathAPI] response_paths=%d community_paths=%d elapsed_ms=%d",
-        len(limited), len(community_risk_paths), elapsed_ms,
+        "[RiskPathAPI] algorithm=%s response_paths=%d elapsed_ms=%d fromCache=%s",
+        transmission.get("algorithm"), len(paths), elapsed_ms, from_cache,
     )
-
     return response_data
-
 
 @router.get("/compliance-report/files/{filename}")
 def download_compliance_report_file(filename: str):
@@ -1701,9 +1882,58 @@ def download_compliance_report_file(filename: str):
     )
 
 
+@router.post("/analysis-report/export")
+def export_analysis_report(req: AnalysisReportExportRequest):
+    """Export a completed SSE analysis without rerunning graph algorithms."""
+    from dra_ma.governance.analysis_store import get_analysis
+    from dra_ma.reporting import DocxExporter
+
+    snapshot = get_analysis(req.analysisId)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Analysis snapshot not found or expired")
+    report = snapshot.get("report")
+    if not isinstance(report, dict):
+        raise HTTPException(status_code=409, detail="Analysis snapshot has no report")
+
+    REPORT_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{req.analysisId}.docx"
+    output_path = REPORT_OUTPUT_DIR / filename
+    docx_bytes = DocxExporter().export(
+        report,
+        metadata={
+            "report_id": report.get("report_id") or req.analysisId,
+            "query_text": snapshot.get("query") or report.get("query_summary") or "-",
+        },
+    )
+    output_path.write_bytes(docx_bytes)
+    download_url = (
+        f"/api/v1/governance/compliance-report/files/{filename}"
+        if req.includeDownloadUrl else None
+    )
+    file_meta = {
+        "format": "docx",
+        "fileName": filename,
+        "downloadUrl": download_url,
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "sizeBytes": len(docx_bytes),
+    }
+    return {
+        **report,
+        "analysis_id": req.analysisId,
+        "report_id": report.get("report_id") or req.analysisId,
+        "report_download_url": download_url,
+        "export_files": {"default": "docx", "docx": file_meta},
+        "pipeline_trace": {"mode": "analysis_snapshot_export", "recomputed": False},
+    }
+
+
 @router.post("/compliance-report")
 def compliance_report(req: ComplianceReportRequest):
-    """Generate a collaborative governance community report for a seed node.
+    """[DEPRECATED] 生成协同治理社区报告（subjectName 模式的遗留入口）。
+
+    保留兼容，不再作为合规评价主入口——合规指标综合评价请走
+    ``POST /api/v1/governance/tasks/{task_id}/evaluate``（taskId 驱动、34 指标引擎）。
+    本接口仍返回真实 34 指标（summary 模式不再丢指标）。
 
     The open API entrypoint orchestrates the full chain internally:
     community-discovery -> risk-paths -> compliance report. Precomputed
@@ -1731,6 +1961,8 @@ def compliance_report(req: ComplianceReportRequest):
         subject_name = seed_names[0] if seed_names else (seed_ids[0] if seed_ids else "目标主体")
         req = req.model_copy(update={"query": f"请分析{subject_name}的协同治理社区报告"})
 
+    # 预计算结果缺省时回退重跑（兼容第三方），但显式标记 recomputed 便于追溯
+    recomputed = False
     community_payload = req.communityDiscovery or {}
     if not community_payload:
         community_payload = community_discovery(
@@ -1749,6 +1981,7 @@ def compliance_report(req: ComplianceReportRequest):
                 includeCommunityGraph=req.includeCommunityGraph,
             )
         )
+        recomputed = True
 
     risk_payload = req.riskPaths or {}
     if not risk_payload:
@@ -1771,6 +2004,7 @@ def compliance_report(req: ComplianceReportRequest):
                 responseMode="full",
             )
         )
+        recomputed = True
 
     report_req = req.model_copy(update={
         "seedNodes": req.seedNodes or (
@@ -1795,6 +2029,10 @@ def compliance_report(req: ComplianceReportRequest):
     })
 
     response = _build_compliance_report(report_req)
+    # 显式标记是否回退重跑过 community/risk（一键编排必须传预计算结果）
+    response["recomputed"] = recomputed
+    existing_trace = response.get("pipelineTrace") if isinstance(response.get("pipelineTrace"), dict) else {}
+    response["pipelineTrace"] = {**existing_trace, "recomputed": recomputed}
     should_export_docx = (
         req.exportWord
         if req.exportWord is not None
@@ -1865,12 +2103,33 @@ def compliance_report(req: ComplianceReportRequest):
     }
     response["entityResolution"] = entity_resolution
     response["elapsedMs"] = int((time.perf_counter() - t0) * 1000)
+
+    # ── Embed upstream community / risk-path results so open-API callers
+    #     get the full chain: subgraph → communities → risk paths → report
+    response["communityResult"] = {}
+    if isinstance(community_payload, dict):
+        response["communityResult"] = {
+            "subgraph": community_payload.get("subgraph")
+                        or community_payload.get("connectedSubgraph")
+                        or {},
+            "communities": community_payload.get("communities", []),
+        }
+    response["riskResult"] = {}
+    if isinstance(risk_payload, dict):
+        response["riskResult"] = {
+            "subgraph": {
+                "nodes": risk_payload.get("subgraphNodes", []),
+                "edges": risk_payload.get("subgraphEdges", []),
+            },
+            "riskPaths": risk_payload.get("riskPaths", []),
+        }
     logger.info(
         "[ComplianceReportAPI] subject=%s risk_paths=%d elapsed_ms=%d",
         response.get("subject"),
         len(_as_list(report_req.riskPaths)),
         response["elapsedMs"],
     )
+    response["deprecated"] = True
     if response_mode == "summary":
         return _simplify_main_compliance_response(response, req, entity_resolution)
     return response
@@ -1887,6 +2146,7 @@ def public_community_discovery(req: PublicCommunityDiscoveryRequest):
             seedNames=seed_names,
             seedIds=seed_ids,
             maxHop=req.depth,
+            maxNodes=req.maxNodes,
             responseMode="full",
             includeRawSubgraph=_normalize_public_response_mode(req.responseMode) == "full",
             includeCommunityGraph=True,

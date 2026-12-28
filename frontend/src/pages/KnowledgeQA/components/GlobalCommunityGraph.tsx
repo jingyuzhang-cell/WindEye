@@ -7,7 +7,7 @@ import type {
   CommunityAggNode,
   CommunityAggEdge,
 } from '../types/api'
-import { COMMUNITY_COLORS } from './graphStyles'
+import { COMMUNITY_COLORS, resolveRelationLabel } from './graphStyles'
 
 interface Props {
   result: ExpandedCommunityResult | null
@@ -56,7 +56,7 @@ const GlobalCommunityGraph: React.FC<Props> = ({
       id: e.id || `comm-edge-${i}`,
       source: `comm-${e.source}`,
       target: `comm-${e.target}`,
-      label: e.relationTypes?.join(', ') || '',
+      label: (e.relationTypes || []).map((rel) => resolveRelationLabel(rel)).join('、'),
       weight: e.weight || 1,
       riskLevel: e.riskLevel,
     }))
@@ -241,16 +241,18 @@ const GlobalCommunityGraph: React.FC<Props> = ({
   }, [result, expandedCommunityId, buildCommunityGraph, buildMemberGraph, onExpandCommunity])
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
     const handleResize = () => {
-      if (graphRef.current && containerRef.current) {
-        const { clientWidth, clientHeight } = containerRef.current
-        graphRef.current.changeSize(clientWidth || 600, clientHeight || 400)
+      if (graphRef.current && container.clientWidth > 0 && container.clientHeight > 0) {
+        graphRef.current.changeSize(container.clientWidth, container.clientHeight)
         graphRef.current.fitView(40)
       }
     }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
+    const resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(container)
+    return () => resizeObserver.disconnect()
+  }, [result])
 
   if (!result) {
     return (

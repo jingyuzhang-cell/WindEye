@@ -9,12 +9,10 @@ from dra_ma.risk_engine.plugins.risk_analyst import RiskAnalystPlugin
 from dra_ma.risk_engine.plugins.compliance import CompliancePlugin
 from dra_ma.risk_engine.plugins.risk_scoring import RiskScoringPlugin
 from dra_ma.risk_engine.plugins.governance import GovernancePlugin
-from dra_ma.risk_engine.plugins.reporter import ReporterPlugin
 
 __all__ = [
     "RiskAnalystPlugin",
     "CompliancePlugin",
     "RiskScoringPlugin",
     "GovernancePlugin",
-    "ReporterPlugin",
 ]

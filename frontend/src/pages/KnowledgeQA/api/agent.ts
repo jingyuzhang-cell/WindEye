@@ -38,7 +38,8 @@ export const searchEntityCandidates = async (
   const resp = await client.get('/entities/search', {
     params: { q: query, type, limit },
   })
-  return resp.data?.data?.candidates || []
+  const result = resp.data?.data
+  return Array.isArray(result) ? result : (result?.candidates || [])
 }
 
 export const saveEntityAlias = async (
@@ -54,24 +55,82 @@ export const saveEntityAlias = async (
   })
 }
 
-export interface ComplianceCommunityReportRequest {
-  query: string
-  seedNames?: string[]
-  seedIds?: string[]
-  subjectName?: string
-  subjectId?: string
-  maxHop?: number
-  maxPathLength?: number
-  exportFormats?: string[]
-  exportWord?: boolean
-  responseMode?: 'summary' | 'full'
-  reportOptions?: Record<string, any>
+export const exportAnalysisReport = async (
+  analysisId: string,
+): Promise<RiskReport & Record<string, any>> => {
+  const resp = await client.post('/governance/analysis-report/export', {
+    analysisId,
+    includeDownloadUrl: true,
+  })
+  return resp.data
 }
 
-export const generateComplianceCommunityReport = async (
-  req: ComplianceCommunityReportRequest,
-): Promise<RiskReport & Record<string, any>> => {
-  const resp = await client.post('/governance/compliance-report', req)
+// ── Standalone Community Discovery ────────────────────────────────────
+
+export interface CommunityDiscoveryRequest {
+  seedNames: string[]
+  seedIds: string[]
+  maxHop?: number
+  method?: string
+  communityMode?: string
+  responseMode?: string
+  includeRawSubgraph?: boolean
+  includeCommunityGraph?: boolean
+}
+
+export const fetchCommunityDiscovery = async (
+  req: CommunityDiscoveryRequest,
+): Promise<import('../types/api').CommunityDiscoveryStandaloneResponse> => {
+  const resp = await client.post('/governance/community-discovery', {
+    seedNames: req.seedNames,
+    seedIds: req.seedIds,
+    maxHop: req.maxHop ?? 5,
+    method: req.method ?? 'auto',
+    communityMode: req.communityMode ?? 'expanded',
+    responseMode: req.responseMode ?? 'full',
+    includeRawSubgraph: req.includeRawSubgraph ?? true,
+    includeCommunityGraph: req.includeCommunityGraph ?? true,
+  })
+  return resp.data
+}
+
+// ── Standalone Risk Paths ─────────────────────────────────────────────
+
+export interface RiskPathsRequest {
+  seedNames: string[]
+  seedIds: string[]
+  maxHop?: number
+  maxPathLength?: number
+  method?: string
+  communityMode?: string
+  includeCommunityDiscovery?: boolean
+  includeCommunityPath?: boolean
+  includeNodePath?: boolean
+  riskPathLimit?: number
+  minRiskScore?: number
+  responseMode?: string
+}
+
+export const fetchRiskPaths = async (
+  req: RiskPathsRequest,
+): Promise<import('../types/api').RiskPathsResponse> => {
+  const resp = await client.post('/governance/risk-paths', {
+    seedNames: req.seedNames,
+    seedIds: req.seedIds,
+    maxHop: req.maxHop ?? 3,
+    maxPathLength: req.maxPathLength ?? 4,
+    method: req.method ?? 'auto',
+    communityMode: req.communityMode ?? 'expanded',
+    includeCommunityDiscovery: req.includeCommunityDiscovery ?? true,
+    includeCommunityPath: req.includeCommunityPath ?? true,
+    includeNodePath: req.includeNodePath ?? true,
+    riskRelationWhitelist: [],
+    subgraphPathLimit: 5000,
+    riskPathLimit: req.riskPathLimit ?? 20,
+    maxBranchPerNode: 20,
+    minRiskScore: req.minRiskScore ?? 50,
+    responseMode: req.responseMode ?? 'full',
+  })
   return resp.data
 }
 
@@ -498,9 +557,6 @@ export interface UnifiedStreamCallbacks {
   onCandidateRiskPaths?: (paths: any[]) => void
   onRiskPaths?: (paths: any[]) => void
   onAnomalyFindings?: (anomalies: any[]) => void
-  onCompliance?: (matches: any[]) => void
-  onComplianceScores?: (scores: Record<string, number>) => void
-  onComplianceIndicators?: (data: { indicators: import('../types/api').ComplianceIndicator[] }) => void
   onScoring?: (scores: any) => void
   onGovernance?: (plan: any) => void
   onExpandedCommunity?: (result: import('../types/api').ExpandedCommunityResult) => void
@@ -519,7 +575,7 @@ export const sendUnifiedStream = (
     fileContent: req.fileContent ?? null,
     sessionId: req.sessionId,
     roundId: req.roundId,
-    maxHop: req.maxHop ?? 3,
+    maxHop: req.maxHop ?? 5,
     intentHint: req.intentHint ?? null,
     confirmedEntities: req.confirmedEntities ?? [],
     workflow: req.workflow ?? null,
@@ -604,15 +660,6 @@ export const sendUnifiedStream = (
                   break
                 case 'anomaly_findings':
                   callbacks.onAnomalyFindings?.(data.data || data)
-                  break
-                case 'compliance':
-                  callbacks.onCompliance?.(data.data || data)
-                  break
-                case 'compliance_scores':
-                  callbacks.onComplianceScores?.(data.data || data)
-                  break
-                case 'compliance_indicators':
-                  callbacks.onComplianceIndicators?.(data.data || data)
                   break
                 case 'scoring':
                   callbacks.onScoring?.(data.data || data)

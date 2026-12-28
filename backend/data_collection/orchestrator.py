@@ -85,11 +85,17 @@ class CrawlOrchestrator:
     def get_templates() -> list[dict]:
         return [{"id": t["id"], "label": t["label"], "data_type": t.get("data_type")} for t in CRAWL_TEMPLATES.values()]
 
-    async def execute(self, req: CrawlTaskRequest) -> AsyncGenerator[dict, None]:
+    async def execute(
+        self, req: CrawlTaskRequest,
+        cancel_event: asyncio.Event | None = None,
+    ) -> AsyncGenerator[dict, None]:
         """Execute crawl pipeline, yielding SSE events."""
         task_id = f"crawl_{uuid.uuid4().hex[:12]}"
         started_at = datetime.now(timezone.utc).isoformat()
         loop = asyncio.get_running_loop()
+
+        def _is_cancelled() -> bool:
+            return cancel_event is not None and cancel_event.is_set()
 
         yield {"event": "start", "data": {"task_id": task_id, "mode": req.mode.value, "started_at": started_at, "target_files": req.max_files}}
 
@@ -145,12 +151,45 @@ class CrawlOrchestrator:
 
         all_results = []
         total_sources = len(scraper_configs)
+        # 全局文件数配额：max_files 是全部数据源共享的总上限（0=不限）。
+        global_max_files = max(int(getattr(req, "max_files", 0) or 0), 0)
+        remaining_files = global_max_files or 0
+        limit_reached: dict | None = None  # {reason, message, source}
+        has_date_range = bool(getattr(req, "date_start", None)) or bool(getattr(req, "date_end", None))
+        max_pages = max(int(getattr(req, "max_pages", 5) or 5), 1)
+
         for i, (src_key, src_config) in enumerate(scraper_configs.items()):
+            if _is_cancelled():
+                yield {"event": "cancelled", "data": {"task_id": task_id, "message": f"任务在爬取前被取消 ({src_key})"}}
+                return
+            if remaining_files == 0 and global_max_files > 0:
+                # 前面数据源已消耗完全部配额 → 按顺序跳过剩余源
+                logger.warning("File quota exhausted before %s; skipping remaining sources", src_key)
+                for remaining_key in list(scraper_configs.keys())[i:]:
+                    yield {"event": "source_result", "data": {
+                        "source": remaining_key,
+                        "sourceLabel": remaining_key.upper(),
+                        "files_downloaded": 0,
+                        "records": 0,
+                        "mode": "skipped_file_limit",
+                        "skipped": True,
+                        "save_dir": "",
+                        "message": "文件数配额已用尽，按顺序跳过该来源",
+                    }}
+                limit_reached = {
+                    "reason": "file_limit_reached",
+                    "message": f"已达到限制下载文件数（{global_max_files}）的全局配额，后续数据源自动取消",
+                    "source": src_key,
+                }
+                break
             progress = 30 + int(50 * (i + 1) / max(total_sources, 1))
             await asyncio.sleep(0.3)
             yield {"event": "stage", "data": {"stage": "crawling", "progress": progress, "message": f"爬取中 [{i+1}/{total_sources}]: {src_key}", "source": src_key}}
             progress_queue: asyncio.Queue[dict] = asyncio.Queue()
             run_config = dict(src_config)
+            # 传给当前源的配额 = 剩余配额（全局共享，按顺序消耗）
+            if global_max_files > 0:
+                run_config["max_files"] = remaining_files
 
             def _progress_callback(payload: dict) -> None:
                 loop.call_soon_threadsafe(progress_queue.put_nowait, payload)
@@ -193,6 +232,58 @@ class CrawlOrchestrator:
             all_results.append(result)
             yield {"event": "source_result", "data": result}
 
+            # 更新全局剩余配额
+            if global_max_files > 0:
+                total_downloaded = sum(int(r.get("files_downloaded", 0) or 0) for r in all_results)
+                remaining_files = max(0, global_max_files - total_downloaded)
+
+            # 限制检测 1：日期范围内文件已全部在本地 → 取消采集，提示扩大日期范围
+            downloaded_now = int(result.get("files_downloaded", 0) or 0)
+            matched_now = int(result.get("matched_files", 0) or 0)
+            existing_now = int(result.get("existing_files_skipped", 0) or 0)
+            if (
+                has_date_range
+                and downloaded_now == 0
+                and matched_now > 0
+                and existing_now > 0
+                and existing_now >= matched_now
+            ):
+                limit_reached = {
+                    "reason": "date_range_covered",
+                    "message": f"[{src_key}] 所选日期范围内文件已全部采集到本地，自动取消后续采集，请扩大日期范围",
+                    "source": src_key,
+                }
+                break
+            # 限制检测 2：已达到最大爬取页数且仍有更多数据 → 取消采集，提示扩大页数
+            if result.get("pages_exhausted"):
+                limit_reached = {
+                    "reason": "max_pages_reached",
+                    "message": f"[{src_key}] 已爬满最大页数（{max_pages} 页）但仍有数据，自动取消后续采集，请增大最大爬取页数",
+                    "source": src_key,
+                }
+                break
+
+            # If source found files but all already exist, show a scanning
+            # progress message so the user sees activity rather than "stuck".
+            if downloaded_now == 0:
+                skipped = existing_now
+                matched = matched_now or skipped
+                if skipped > 0:
+                    yield {"event": "stage", "data": {
+                        "stage": "crawling", "progress": progress,
+                        "message": f"[{src_key}] 扫描完成：命中 {matched} 份，已存在 {skipped} 份，无需重复下载",
+                        "source": src_key,
+                    }}
+                elif matched > 0:
+                    yield {"event": "stage", "data": {
+                        "stage": "crawling", "progress": progress,
+                        "message": f"[{src_key}] 扫描完成：命中 {matched} 份，本次无新文件",
+                        "source": src_key,
+                    }}
+
+        if limit_reached:
+            yield {"event": "limit_reached", "data": limit_reached}
+
         # Stage 4: Quality Assessment
         await asyncio.sleep(0.3)
         yield {"event": "stage", "data": {"stage": "assessing", "progress": 85, "message": "质量评估中..."}}
@@ -223,5 +314,6 @@ class CrawlOrchestrator:
             "quality_score": overall_quality,
             "etl_triggered": len(etl_triggers),
             "source_results": all_results,
+            "limit_reached": limit_reached,
         }
         yield {"event": "complete", "data": final_result}

@@ -45,6 +45,7 @@ interface CrawlState {
   addSourceResult: (result: { source?: string; files_downloaded?: number }) => void;
   completeTask: (result: API.CrawlCompleteEvent) => void;
   failTask: (error: string) => void;
+  cancelTask: () => void;
   reset: () => void;
 }
 
@@ -148,6 +149,8 @@ export const useCrawlStore = create<CrawlState>((set) => ({
   completeTask: (result) =>
     set({ result, isRunning: false, progress: 100, stage: 'completed' }),
   failTask: (error) => set({ error, isRunning: false, stage: 'failed' }),
+  cancelTask: () =>
+    set({ isRunning: false, stage: 'cancelled', stageMessage: '正在取消...' }),
   reset: () =>
     set({
       taskId: null, isRunning: false, progress: 0, stage: '', stageMessage: '',

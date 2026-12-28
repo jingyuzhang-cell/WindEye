@@ -52,6 +52,10 @@ const VIEW_MODE_LABELS: Record<GraphViewMode, string> = {
 };
 
 const LAYOUT_MODE_LABELS: Record<GraphLayoutMode, string> = {
+  force: '力导向',
+  dagre: '层次化',
+  circular: '环形',
+  concentric: '同心圆',
   'neo4j-force': '弹性布局',
   'free-force': '自由力导向',
   aggregate: '类型聚合',

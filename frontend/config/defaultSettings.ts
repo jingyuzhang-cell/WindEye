@@ -14,8 +14,10 @@ const Settings: ProLayoutProps & {
   contentWidth: 'Fluid',
   fixedHeader: false,
   fixSiderbar: true,
+  // 侧栏宽度：保证最长菜单项（如「演化机理指标体系」）文字完整展示不截断
+  siderWidth: 224,
   colorWeak: false,
-  title: 'WindEye',
+  title: '资本市场风险协同监管与可信安全评测工具',
   pwa: true,
   logo: '/logo.svg',
   iconfontUrl: '',

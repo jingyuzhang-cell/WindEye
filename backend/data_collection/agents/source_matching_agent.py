@@ -11,6 +11,7 @@ class SourceMatcher:
             "sse": {"keywords": True, "date_range": True, "max_pages": 50, "label": "上交所风险事件"},
             "szse": {"keywords": True, "date_range": True, "max_pages": 50, "label": "深交所自律监管措施"},
             "bse": {"keywords": True, "date_range": True, "max_pages": 50, "label": "北交所纪律处分"},
+            "csrc": {"keywords": True, "date_range": True, "max_pages": 50, "label": "证监会行政处罚决定"},
         },
         "risk_sentiment": {
             "stockstar": {"keywords": False, "date_range": False, "max_pages": 10, "label": "证券之星财经新闻"},
@@ -44,7 +45,6 @@ class SourceMatcher:
                         caps.get("max_pages", 10),
                     ),
                     "max_files": parsed_requirements.get("max_files", 0),
-                    "headless": True,
                 }
 
         return {

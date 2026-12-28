@@ -49,6 +49,12 @@ class Settings:
     DIFY_EVENT_API_KEY: str = os.getenv("DIFY_EVENT_API_KEY", "")
     DIFY_FEATURE_API_KEY: str = os.getenv("DIFY_FEATURE_API_KEY", "")
     DIFY_REGULATION_API_KEY: str = os.getenv("DIFY_REGULATION_API_KEY", "")
+    # ── Dify 抽取缓存身份（显式配置：工作流/解析器/Prompt/模型改动时手动递增）──
+    # document_extract 缓存键组成部分；API Key 不变不代表工作流内容不变。
+    DIFY_WORKFLOW_VERSION: str = os.getenv("DIFY_WORKFLOW_VERSION", "2026-09-11-v1")
+    PARSER_VERSION: str = os.getenv("PARSER_VERSION", "v1")
+    EXTRACT_PROMPT_VERSION: str = os.getenv("EXTRACT_PROMPT_VERSION", "v1")
+    DIFY_MODEL_VERSION: str = os.getenv("DIFY_MODEL_VERSION", "v1")
 
     # ── [C] Embedding / Vector ───────────────────────────────────
     VECTOR_DIMENSION: int = int(os.getenv("VECTOR_DIMENSION", "768"))

@@ -53,7 +53,12 @@ def setup_middleware(app: FastAPI):
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:8001", "http://localhost:8000", "http://127.0.0.1:8000", "http://127.0.0.1:8001"],
+        allow_origins=[
+            "http://localhost:8001", "http://localhost:8000",
+            "http://127.0.0.1:8000", "http://127.0.0.1:8001",
+            # Allow LAN access for development (e.g., http://10.0.226.101:8001)
+            "http://10.0.226.101:8001",
+        ],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -78,15 +83,24 @@ def setup_middleware(app: FastAPI):
         """JWT token verification with off/observe/enforce rollout modes."""
         from config.settings import settings
 
+        # Set default anonymous context so audit logs never have null user
+        request.state.user_id = None
+        request.state.username = "anonymous"
+        # 工作区：默认按用户隔离；请求头 X-WindEye-Workspace 可显式指定
+        request.state.workspace = "default"
+
         # Skip public paths
         if request.url.path in PUBLIC_PATHS or request.url.path.startswith("/docs"):
+            request.state.workspace = request.headers.get("X-WindEye-Workspace") or request.state.workspace
             return await call_next(request)
 
         if not settings.AUTH_ENABLED:
+            request.state.workspace = request.headers.get("X-WindEye-Workspace") or request.state.username
             return await call_next(request)
 
         auth_mode = settings.AUTH_MODE if settings.AUTH_MODE in {"off", "observe", "enforce"} else "off"
         if auth_mode == "off":
+            request.state.workspace = request.headers.get("X-WindEye-Workspace") or request.state.username
             return await call_next(request)
 
         client_host = request.client.host if request.client else ""
@@ -94,6 +108,7 @@ def setup_middleware(app: FastAPI):
             request.state.user_id = 1
             request.state.username = "dev-admin"
             request.state.dev_auth_bypass = True
+            request.state.workspace = request.headers.get("X-WindEye-Workspace") or "dev-admin"
             return await call_next(request)
 
         token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
@@ -124,13 +139,14 @@ def setup_middleware(app: FastAPI):
 
         request.state.user_id = int(payload.get("sub", 0))
         request.state.username = payload.get("username", "")
+        request.state.workspace = request.headers.get("X-WindEye-Workspace") or request.state.username or "default"
         return await call_next(request)
 
     # ── 3. API log middleware ────────────────────────────────────────
 
     @app.middleware("http")
     async def api_log_middleware(request: Request, call_next):
-        """Fire-and-forget API call logging."""
+        """Fire-and-forget API call logging with comprehensive request/response capture."""
         from config.settings import settings
 
         start = time_module.perf_counter()
@@ -145,15 +161,35 @@ def setup_middleware(app: FastAPI):
         if not settings.AUDIT_API_LOG_ENABLED or not settings.MYSQL_ENABLED:
             return response
 
+        # Capture response body (JSON responses only, truncated to 5000 chars)
+        response_body = ""
+        content_type = response.headers.get("content-type", "")
+        if hasattr(response, 'body_iterator') and 'json' in content_type:
+            raw_body = b""
+            try:
+                async for chunk in response.body_iterator:
+                    raw_body += chunk
+                response_body = raw_body.decode("utf-8", errors="replace")[:5000]
+            except Exception:
+                pass
+            response = await _rebuild_response(response, raw_body)
+
+        # Capture request body (for POST/PUT/PATCH)
+        request_body = ""
+        try:
+            if request.method in ("POST", "PUT", "PATCH"):
+                body_bytes = await request.body()
+                request_body = body_bytes.decode("utf-8", errors="replace")[:5000]
+        except Exception:
+            pass
+
         # Fire-and-forget — never block the response
         import asyncio
-        asyncio.create_task(_log_api_call(request, response, duration_ms))
+        asyncio.create_task(_log_api_call(request, response, duration_ms, request_body, response_body))
 
         return response
 
     # ── Error handlers ───────────────────────────────────────────────
-
-    @app.exception_handler(BiDAError)
     async def bida_error_handler(request: Request, exc: BiDAError):
         trace_id = getattr(request.state, "trace_id", get_trace_id())
         error = exc.to_dict(trace_id=trace_id)
@@ -190,8 +226,22 @@ def setup_middleware(app: FastAPI):
     logging.getLogger("uvicorn.access").addFilter(EndpointFilter())
 
 
-async def _log_api_call(request: Request, response, duration_ms: int):
-    """Internal helper — write API log asynchronously."""
+async def _rebuild_response(original_response, body_bytes: bytes):
+    """Rebuild a response with the captured body, preserving headers."""
+    from starlette.responses import Response
+    headers = dict(original_response.headers)
+    # Remove content-length as it may differ
+    headers.pop("content-length", None)
+    return Response(
+        content=body_bytes,
+        status_code=original_response.status_code,
+        headers=headers,
+        media_type=original_response.media_type,
+    )
+
+
+async def _log_api_call(request: Request, response, duration_ms: int, request_body: str = "", response_body: str = ""):
+    """Internal helper — write API log asynchronously with comprehensive request/response details."""
     try:
         from db import get_db
         from services.audit_service import write_api_log, summarize_response
@@ -202,16 +252,42 @@ async def _log_api_call(request: Request, response, duration_ms: int):
             user_id_val = getattr(request.state, "user_id", None)
             username_val = getattr(request.state, "username", None)
 
+            # Build comprehensive request summary
+            request_headers = dict(request.headers)
+            # Remove sensitive/auth headers
+            for h in ("authorization", "cookie", "x-api-key"):
+                if h in request_headers:
+                    request_headers[h] = "***"
+
             request_summary = {
-                "query_params": dict(request.query_params),
                 "method": request.method,
                 "path": request.url.path,
+                "query_params": dict(request.query_params),
+                "headers": request_headers,
+                "client_ip": request.client.host if request.client else None,
             }
+            # Add request body if available
+            if request_body:
+                try:
+                    import json
+                    request_summary["body"] = json.loads(request_body)
+                except Exception:
+                    request_summary["body"] = request_body[:2000]
 
+            # Build comprehensive response summary
+            response_headers = dict(response.headers)
             response_summary = {
                 "status_code": response.status_code,
                 "content_type": response.headers.get("content-type", ""),
+                "headers": response_headers,
             }
+            # Add response body if available
+            if response_body:
+                try:
+                    import json
+                    response_summary["body"] = json.loads(response_body)
+                except Exception:
+                    response_summary["body"] = response_body[:2000]
 
             await write_api_log(
                 session,

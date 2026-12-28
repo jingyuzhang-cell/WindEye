@@ -27,6 +27,7 @@ export default [
     name: 'welcome',
     icon: 'dashboard',
     component: './Welcome',
+    hideInMenu: true,
   },
   // ═══════════════════════════════════════════════════════════════════
   // Module A: 知识图谱构建 (Developer A)
@@ -35,6 +36,7 @@ export default [
     path: '/knowledge-build',
     name: 'knowledge-build',
     icon: 'tool',
+    hideInMenu: true,
     routes: [
       {
         path: '/knowledge-build',
@@ -55,14 +57,51 @@ export default [
     ],
   },
   // ═══════════════════════════════════════════════════════════════════
-  // Module B: 知识图谱展示 (Developer B)
+  // 正式菜单 1：事理知识图谱
   // ═══════════════════════════════════════════════════════════════════
   {
     path: '/knowledge-graph',
     name: 'knowledge-graph',
     icon: 'cluster',
-    component: './GeneralPage',
+    routes: [
+      {
+        path: '/knowledge-graph',
+        redirect: '/knowledge-graph/overview',
+      },
+      {
+        path: '/knowledge-graph/indicator-system',
+        name: '演化机理指标体系',
+        icon: 'sliders',
+        component: './KnowledgeGraph/IndicatorSystem',
+        hideInMenu: true,
+      },
+      {
+        path: '/knowledge-graph/overview',
+        name: '图谱总览',
+        icon: 'cluster',
+        component: './KnowledgeGraph/Overview',
+      },
+      {
+        path: '/knowledge-graph/build',
+        name: '事理知识图谱构建',
+        icon: 'tool',
+        component: './KnowledgeGraph/Build',
+      },
+      {
+        path: '/knowledge-graph/feature-kb',
+        name: '特征知识库',
+        icon: 'dotChart',
+        component: './KnowledgeGraph/FeatureKB',
+      },
+      {
+        path: '/knowledge-graph/quality',
+        name: '图谱质量评价',
+        icon: 'checkCircle',
+        component: './KnowledgeGraph/Quality',
+      },
+    ],
   },
+  // ── 旧 URL 兼容（保留，不显示菜单）──
   {
     path: '/knowledge-graph/subject',
     name: 'knowledge-graph-subject',
@@ -101,18 +140,166 @@ export default [
   // ═══════════════════════════════════════════════════════════════════
   // Module C: 风险问答 (Developer C)
   // ═══════════════════════════════════════════════════════════════════
+  // ── 旧 URL 兼容（保留，不显示菜单）──
   {
     path: '/knowledge-qa',
     name: 'knowledge-qa',
     icon: 'message',
     component: './KnowledgeQA',
+    hideInMenu: true,
   },
+  {
+    path: '/compliance-evaluation',
+    name: 'compliance-evaluation',
+    icon: 'audit',
+    component: './ComplianceEvaluation',
+    hideInMenu: true,
+  },
+  // ═══════════════════════════════════════════════════════════════════
+  // 正式菜单 2：协同治理方法
+  // ═══════════════════════════════════════════════════════════════════
+  {
+    path: '/governance',
+    name: 'governance',
+    icon: 'team',
+    routes: [
+      {
+        path: '/governance',
+        redirect: '/governance/compliance',
+      },
+      {
+        path: '/governance/compliance',
+        name: '合规性指标体系',
+        icon: 'audit',
+        component: './Governance/Compliance',
+      },
+      {
+        path: '/governance/collaborative-supervision',
+        name: '协同监管',
+        icon: 'deploymentUnit',
+        component: './Governance/CollaborativeSupervision',
+      },
+      {
+        path: '/governance/watchlist',
+        name: '监管名单维护',
+        icon: 'solution',
+        component: './Governance/SupervisionList',
+      },
+      // ── 旧 URL 兼容（合并前的两个页面，重定向到监管名单维护）──
+      {
+        path: '/governance/tiered-supervision',
+        redirect: '/governance/watchlist',
+        hideInMenu: true,
+      },
+      {
+        path: '/governance/sampling',
+        redirect: '/governance/watchlist',
+        hideInMenu: true,
+      },
+    ],
+  },
+  // ═══════════════════════════════════════════════════════════════════
+  // 正式菜单 3：数据集构建
+  // ═══════════════════════════════════════════════════════════════════
+  {
+    path: '/dataset',
+    name: 'dataset',
+    icon: 'database',
+    routes: [
+      {
+        path: '/dataset',
+        redirect: '/dataset/classification',
+      },
+      {
+        path: '/dataset/classification',
+        name: '分层分类分级体系',
+        icon: 'partition',
+        component: './Dataset/ClassificationSystem',
+      },
+      {
+        path: '/dataset/collection',
+        name: '多领域数据采集',
+        icon: 'cloudDownload',
+        component: './Dataset/DataCollection',
+      },
+      {
+        path: '/dataset/instruction-pipeline',
+        name: '多领域微调指令集构建',
+        icon: 'deploymentUnit',
+        component: './Dataset/InstructionPipeline',
+      },
+      {
+        path: '/dataset/management',
+        name: '数据集管理',
+        icon: 'database',
+        component: './Dataset/Management',
+      },
+      {
+        path: '/dataset/quality',
+        name: '数据集质量评价',
+        icon: 'pieChart',
+        component: './Dataset/Quality',
+        hideInMenu: true,
+      },
+    ],
+  },
+  // ═══════════════════════════════════════════════════════════════════
+  // 正式菜单 4：安全可信评测
+  // ═══════════════════════════════════════════════════════════════════
+  {
+    path: '/trusted-evaluation',
+    name: 'trusted-evaluation',
+    icon: 'safetyCertificate',
+    routes: [
+      { path: '/trusted-evaluation', redirect: '/trusted-evaluation/poisoning' },
+
+      { path: '/trusted-evaluation/poisoning', name: '数据异常投毒评测', component: './TrustedEvaluation/Poisoning' },
+      { path: '/trusted-evaluation/data-fairness', name: '数据公平性评测', component: './TrustedEvaluation/DataFairness' },
+      { path: '/trusted-evaluation/data-drift', name: '数据漂移评测', component: './TrustedEvaluation/DataDrift' },
+      // { path: '/trusted-evaluation/data-compliance', name: '数据操作合规评测', component: './TrustedEvaluation/DataCompliance' },
+      { path: '/trusted-evaluation/llm-jailbreak', name: '算法越狱安全评测', component: './TrustedEvaluation/LlmJailbreak' },
+      { path: '/trusted-evaluation/llm-dynamic', name: '算法扰动评测', component: './TrustedEvaluation/LlmDynamic' },
+      { path: '/trusted-evaluation/llm-performance', name: '算法性能评测', component: './TrustedEvaluation/LlmPerformance' },
+      { path: '/trusted-evaluation/llm-fairness', name: '算法公平性评测', component: './TrustedEvaluation/LlmFairness' },
+      { path: '/trusted-evaluation/llm-explainability', name: '算法可解释性评测', component: './TrustedEvaluation/LlmExplainability' },
+    ],
+  },
+  // ═══════════════════════════════════════════════════════════════════
+  // 正式菜单 5：系统管理
+  // ═══════════════════════════════════════════════════════════════════
+  {
+    path: '/system-admin',
+    name: 'system-admin',
+    icon: 'setting',
+    routes: [
+      {
+        path: '/system-admin',
+        redirect: '/system-admin/audit-logs',
+      },
+      {
+        path: '/system-admin/audit-logs',
+        name: '审计日志',
+        icon: 'fileSearch',
+        component: './SystemAdmin/AuditLogs',
+        access: 'canViewAuditLogs',
+      },
+      {
+        path: '/system-admin/api-logs',
+        name: 'API日志',
+        icon: 'api',
+        component: './SystemAdmin/ApiLogs',
+        access: 'canViewApiLogs',
+      },
+    ],
+  },
+  // ── 旧 URL 兼容（保留，不显示菜单）──
   {
     path: '/system/admin',
     name: 'system',
     icon: 'safetyCertificate',
     component: './System/Admin',
     access: 'canViewSystem',
+    hideInMenu: true,
   },
   {
     path: '/system',
@@ -154,7 +341,7 @@ export default [
   // ═══════════════════════════════════════════════════════════════════
   {
     path: '/',
-    redirect: '/welcome',
+    redirect: '/knowledge-graph/overview',
   },
   {
     component: '404',

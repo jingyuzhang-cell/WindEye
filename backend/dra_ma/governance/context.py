@@ -61,6 +61,7 @@ class GovernanceContext:
     seed_community_id: int | None = None
 
     trace_id: str = field(default_factory=lambda: f"trc-{uuid.uuid4().hex}")
+    analysis_id: str = field(default_factory=lambda: f"ana-{uuid.uuid4().hex}")
     warnings: list[str] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
 

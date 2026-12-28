@@ -1,0 +1,798 @@
+{
+  "node_labels": {
+    "Entity": {
+      "count": 1966335,
+      "properties": [
+        "AFFILIATION",
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "ENTITY_ROLE",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "N_TYPE",
+        "ORGNUM",
+        "ORG_FORM",
+        "PERIOD_INFO",
+        "PERSON_ID",
+        "PERSON_NM",
+        "POSITION",
+        "REGULATOR_NM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_CD",
+        "SECURITY_NM",
+        "SECURITY_TYPE",
+        "STATUS",
+        "STATUS_SEC",
+        "TIME_ANCHOR",
+        "TIME_TYPE",
+        "WARNING_NUM",
+        "action_type",
+        "aliases",
+        "compliance_tag",
+        "confidence",
+        "content",
+        "created_at",
+        "definition",
+        "e_id",
+        "e_text",
+        "event_category",
+        "factor_nm",
+        "feature_type",
+        "id",
+        "keywords",
+        "last_seen",
+        "name",
+        "risk_domain",
+        "source",
+        "text",
+        "title",
+        "violation_type",
+        "标准化时间",
+        "標準化時間"
+      ]
+    },
+    "NODE": {
+      "count": 1919874,
+      "properties": [
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "N_TYPE",
+        "ORGNUM",
+        "ORG_FORM",
+        "PERSON_ID",
+        "PERSON_NM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_CD",
+        "SECURITY_NM",
+        "SECURITY_TYPE",
+        "STATUS",
+        "STATUS_SEC",
+        "WARNING_NUM",
+        "aliases",
+        "id"
+      ]
+    },
+    "SECURITY": {
+      "count": 1197935,
+      "properties": [
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "ORGNUM",
+        "ORG_FORM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_CD",
+        "SECURITY_NM",
+        "SECURITY_TYPE",
+        "STATUS",
+        "STATUS_SEC",
+        "WARNING_NUM",
+        "id"
+      ]
+    },
+    "COMPANY": {
+      "count": 668208,
+      "properties": [
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "N_TYPE",
+        "ORGNUM",
+        "ORG_FORM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_CD",
+        "SECURITY_NM",
+        "SECURITY_TYPE",
+        "STATUS",
+        "STATUS_SEC",
+        "WARNING_NUM",
+        "aliases",
+        "created_at",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "PFUND": {
+      "count": 219619,
+      "properties": [
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "ORGNUM",
+        "ORG_FORM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_CD",
+        "SECURITY_NM",
+        "SECURITY_TYPE",
+        "STATUS",
+        "STATUS_SEC",
+        "WARNING_NUM",
+        "id"
+      ]
+    },
+    "PERSON": {
+      "count": 99411,
+      "properties": [
+        "AFFILIATION",
+        "NODE_ID",
+        "PERSON_ID",
+        "PERSON_NM",
+        "POSITION",
+        "created_at",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "Action": {
+      "count": 11366,
+      "properties": [
+        "aliases",
+        "id",
+        "last_seen",
+        "name"
+      ]
+    },
+    "Responsibility": {
+      "count": 4282,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Section": {
+      "count": 4207,
+      "properties": [
+        "content",
+        "created_at",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "PartyWithResponsibility": {
+      "count": 3824,
+      "properties": [
+        "id",
+        "last_seen",
+        "name"
+      ]
+    },
+    "EVENT": {
+      "count": 3811,
+      "properties": [
+        "PERIOD_INFO",
+        "TIME_ANCHOR",
+        "action_type",
+        "created_at",
+        "event_category",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "source",
+        "text",
+        "title"
+      ]
+    },
+    "RiskFactor": {
+      "count": 2120,
+      "properties": [
+        "compliance_tag",
+        "created_at",
+        "definition",
+        "extraction_method",
+        "factor_nm",
+        "fallback_generated",
+        "fallback_reason",
+        "id",
+        "keywords",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "risk_domain",
+        "source",
+        "violation_type"
+      ]
+    },
+    "TIME": {
+      "count": 1814,
+      "properties": [
+        "TIME_TYPE",
+        "created_at",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "prop",
+        "source",
+        "text",
+        "标准化时间",
+        "標準化時間"
+      ]
+    },
+    "RiskFeature": {
+      "count": 1743,
+      "properties": [
+        "compliance_tag",
+        "created_at",
+        "extraction_method",
+        "fallback_generated",
+        "feature_type",
+        "id",
+        "keywords",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "risk_domain",
+        "source"
+      ]
+    },
+    "Restriction": {
+      "count": 1211,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Law": {
+      "count": 1196,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "RegulatoryAuthority": {
+      "count": 1090,
+      "properties": [
+        "id",
+        "last_seen",
+        "name"
+      ]
+    },
+    "REGULATOR": {
+      "count": 803,
+      "properties": [
+        "ENTITY_ROLE",
+        "REGULATOR_NM",
+        "created_at",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "last_seen",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "PFCOMPANY": {
+      "count": 635,
+      "properties": [
+        "ALIAS",
+        "COMPANY_ID",
+        "COMPANY_NM",
+        "COMPANY_NM_OLD",
+        "COMPANY_TYPE_LIST",
+        "FACTOR_INFO",
+        "IS_REVOKE",
+        "NODE_ID",
+        "ORGNUM",
+        "ORG_FORM",
+        "REG_CAPITAL",
+        "REG_CD",
+        "REG_DT",
+        "RISK_INFO",
+        "RISK_LIST",
+        "SECINNER_ID",
+        "SECURITY_NM",
+        "STATUS",
+        "STATUS_SEC",
+        "WARNING_NUM",
+        "id"
+      ]
+    },
+    "Chapter": {
+      "count": 518,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "PunishmentMeasure": {
+      "count": 379,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Actor": {
+      "count": 232,
+      "properties": [
+        "id",
+        "last_seen",
+        "name"
+      ]
+    },
+    "Event": {
+      "count": 199,
+      "properties": [
+        "created_at",
+        "e_id",
+        "e_text",
+        "extraction_method",
+        "id",
+        "kg_id",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "Title": {
+      "count": 145,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Violation": {
+      "count": 89,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Punishment": {
+      "count": 70,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Company": {
+      "count": 35,
+      "properties": [
+        "created_at",
+        "extraction_method",
+        "kg_id",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "AdvantageHolder": {
+      "count": 28,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Influence": {
+      "count": 26,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Regulation": {
+      "count": 24,
+      "properties": [
+        "created_at",
+        "extraction_method",
+        "kg_id",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "Means": {
+      "count": 20,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "DisadvantageHolder": {
+      "count": 19,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Account": {
+      "count": 15,
+      "properties": [
+        "id",
+        "name"
+      ]
+    },
+    "Institution": {
+      "count": 8,
+      "properties": [
+        "created_at",
+        "extraction_method",
+        "kg_id",
+        "layer",
+        "name",
+        "source"
+      ]
+    },
+    "EntityAlias": {
+      "count": 4,
+      "properties": [
+        "alias",
+        "canonical_name",
+        "created_at",
+        "entity_type",
+        "kg_node_id",
+        "normalized_alias",
+        "source",
+        "updated_at"
+      ]
+    },
+    "Advantage": {
+      "count": 3,
+      "properties": [
+        "id",
+        "name"
+      ]
+    }
+  },
+  "relationship_types": {
+    "MANAGER": {
+      "count": 586207,
+      "properties": []
+    },
+    "TRUSTEE": {
+      "count": 470220,
+      "properties": []
+    },
+    "BRANCH": {
+      "count": 363576,
+      "properties": []
+    },
+    "ISSUE": {
+      "count": 180019,
+      "properties": []
+    },
+    "INVEST": {
+      "count": 161459,
+      "properties": []
+    },
+    "SUE": {
+      "count": 84625,
+      "properties": []
+    },
+    "WORK": {
+      "count": 78435,
+      "properties": []
+    },
+    "JOINDER": {
+      "count": 36275,
+      "properties": []
+    },
+    "CUSTOMER": {
+      "count": 32918,
+      "properties": []
+    },
+    "执行": {
+      "count": 24193,
+      "properties": []
+    },
+    "GUARANTEE": {
+      "count": 20544,
+      "properties": []
+    },
+    "履行": {
+      "count": 14067,
+      "properties": []
+    },
+    "CONTROLLER": {
+      "count": 12613,
+      "properties": []
+    },
+    "做出": {
+      "count": 10333,
+      "properties": []
+    },
+    "受限于": {
+      "count": 8443,
+      "properties": []
+    },
+    "包含责任方": {
+      "count": 7294,
+      "properties": []
+    },
+    "PARTICIPATE_IN": {
+      "count": 5375,
+      "properties": []
+    },
+    "监管": {
+      "count": 4828,
+      "properties": []
+    },
+    "包含": {
+      "count": 4718,
+      "properties": []
+    },
+    "触发": {
+      "count": 3263,
+      "properties": []
+    },
+    "构成": {
+      "count": 2822,
+      "properties": []
+    },
+    "包含监管机构": {
+      "count": 2672,
+      "properties": []
+    },
+    "映射法规": {
+      "count": 2241,
+      "properties": []
+    },
+    "发生于": {
+      "count": 2072,
+      "properties": []
+    },
+    "依据": {
+      "count": 1653,
+      "properties": []
+    },
+    "受到": {
+      "count": 1328,
+      "properties": []
+    },
+    "时序": {
+      "count": 1184,
+      "properties": []
+    },
+    "依照": {
+      "count": 1051,
+      "properties": []
+    },
+    "包含主体": {
+      "count": 666,
+      "properties": []
+    },
+    "CONSULTANT": {
+      "count": 639,
+      "properties": []
+    },
+    "SUPPLIER": {
+      "count": 544,
+      "properties": []
+    },
+    "应当": {
+      "count": 449,
+      "properties": []
+    },
+    "因果": {
+      "count": 412,
+      "properties": []
+    },
+    "任职": {
+      "count": 372,
+      "properties": []
+    },
+    "EXECUTES": {
+      "count": 229,
+      "properties": []
+    },
+    "条件": {
+      "count": 222,
+      "properties": []
+    },
+    "针对": {
+      "count": 191,
+      "properties": []
+    },
+    "处以": {
+      "count": 172,
+      "properties": []
+    },
+    "产生": {
+      "count": 152,
+      "properties": []
+    },
+    "实施": {
+      "count": 95,
+      "properties": []
+    },
+    "RELATED_TO": {
+      "count": 67,
+      "properties": []
+    },
+    "HOLDS_POSITION": {
+      "count": 59,
+      "properties": []
+    },
+    "REGULATES": {
+      "count": 49,
+      "properties": []
+    },
+    "控制": {
+      "count": 42,
+      "properties": []
+    },
+    "包含违规主体": {
+      "count": 41,
+      "properties": []
+    },
+    "OCCURRED_AT": {
+      "count": 39,
+      "properties": []
+    },
+    "TRIGGERS": {
+      "count": 31,
+      "properties": []
+    },
+    "HAS_RESPONSIBLE_PARTY": {
+      "count": 27,
+      "properties": []
+    },
+    "需借助": {
+      "count": 24,
+      "properties": []
+    },
+    "包含受害主体": {
+      "count": 22,
+      "properties": []
+    },
+    "受到处罚": {
+      "count": 21,
+      "properties": []
+    },
+    "反转": {
+      "count": 20,
+      "properties": []
+    },
+    "FULFILLS": {
+      "count": 20,
+      "properties": []
+    },
+    "任職": {
+      "count": 19,
+      "properties": []
+    },
+    "旨在导致": {
+      "count": 17,
+      "properties": []
+    },
+    "侵害": {
+      "count": 16,
+      "properties": []
+    },
+    "IN_ACCORDANCE_WITH": {
+      "count": 16,
+      "properties": []
+    },
+    "CONSTITUTES": {
+      "count": 14,
+      "properties": []
+    },
+    "BASED_ON": {
+      "count": 11,
+      "properties": []
+    },
+    "MAPS_TO_REGULATION": {
+      "count": 10,
+      "properties": []
+    },
+    "CONTAINS": {
+      "count": 7,
+      "properties": []
+    },
+    "條件": {
+      "count": 5,
+      "properties": []
+    },
+    "HAS_REGULATOR": {
+      "count": 5,
+      "properties": []
+    },
+    "SUBJECT_TO": {
+      "count": 5,
+      "properties": []
+    },
+    "具有": {
+      "count": 3,
+      "properties": []
+    },
+    "發生於": {
+      "count": 3,
+      "properties": []
+    },
+    "時序": {
+      "count": 1,
+      "properties": []
+    }
+  }
+}

@@ -1,13 +1,36 @@
-"""Import sample Cypher data into Neo4j."""
-import sys, os, re
+"""Import sample Cypher data into Neo4j.
+
+连接信息从环境变量读取（backend/.env 由 core.database 统一加载），
+不要在代码里硬编码密码：
+
+    NEO4J_URI / NEO4J_USERNAME（或 NEO4J_USER）/ NEO4J_PASSWORD / NEO4J_DATABASE
+
+运行：backend/venv/Scripts/python.exe -m scripts.import_sample_data
+"""
+import os
+import sys
+from pathlib import Path
 
 from neo4j import GraphDatabase
 from neo4j.exceptions import Neo4jError
 
-URI = "bolt://localhost:7687"
-USER = "neo4j"
-PASSWORD = "221221221"
-DATABASE = "neo4j"
+# 与后端一致：优先读取 backend/.env
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+if _ENV_FILE.is_file():
+    for _line in _ENV_FILE.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if not _line or _line.startswith("#") or "=" not in _line:
+            continue
+        _k, _, _v = _line.partition("=")
+        os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+
+URI = os.getenv("NEO4J_URI", "bolt://localhost:7687")
+USER = os.getenv("NEO4J_USERNAME") or os.getenv("NEO4J_USER", "neo4j")
+PASSWORD = os.getenv("NEO4J_PASSWORD", "")
+DATABASE = os.getenv("NEO4J_DATABASE", "neo4j")
+
+if not PASSWORD:
+    sys.exit("缺少 NEO4J_PASSWORD：请在 backend/.env 或环境变量中配置（参考 backend/.env.example）")
 
 cypher_path = os.path.join(os.path.dirname(__file__), "..", "config", "sample_data.cypher")
 

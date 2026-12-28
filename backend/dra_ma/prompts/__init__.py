@@ -5,14 +5,12 @@ Five-agent prompts for the Risk Analysis pipeline:
 - retriever_risk:    NL→Cypher translation with schema awareness
 - analyst_risk:      Risk path analysis and anomaly detection
 - compliance_risk:   Regulation matching and violation assessment
-- reporter_risk:     Structured risk report generation
 """
 
 from dra_ma.prompts.planner_risk import PLANNER_SYSTEM_PROMPT, PLANNER_USER_TEMPLATE
 from dra_ma.prompts.retriever_risk import RETRIEVER_SYSTEM_PROMPT, RETRIEVER_USER_TEMPLATE
 from dra_ma.prompts.analyst_risk import ANALYST_SYSTEM_PROMPT, ANALYST_USER_TEMPLATE
 from dra_ma.prompts.compliance_risk import COMPLIANCE_SYSTEM_PROMPT, COMPLIANCE_USER_TEMPLATE
-from dra_ma.prompts.reporter_risk import REPORTER_SYSTEM_PROMPT, REPORTER_USER_TEMPLATE
 from dra_ma.prompts.intent.unified_intent import UNIFIED_INTENT_SYSTEM_PROMPT, UNIFIED_INTENT_USER_TEMPLATE
 from dra_ma.prompts.risk.scoring_risk import SCORING_SYSTEM_PROMPT, SCORING_USER_TEMPLATE
 from dra_ma.prompts.risk.governance_risk import GOVERNANCE_SYSTEM_PROMPT, GOVERNANCE_USER_TEMPLATE
@@ -115,36 +113,6 @@ class PromptLoader:
         return COMPLIANCE_USER_TEMPLATE.format(
             analyst_findings=analyst_findings,
             regulation_data=regulation_data,
-        )
-
-    # ── Reporter ─────────────────────────────────────────────────
-
-    @staticmethod
-    def render_reporter_system() -> str:
-        return REPORTER_SYSTEM_PROMPT
-
-    @staticmethod
-    def render_reporter_user(
-        trigger_info: str,
-        network_summary: str,
-        risk_paths: str,
-        anomalies: str,
-        compliance_matches: str,
-        scoring_result: str = "{}",
-        governance_plan: str = "{}",
-        evidence_chains: str = "{}",
-        resolved_entities: str = "[]",
-    ) -> str:
-        return REPORTER_USER_TEMPLATE.format(
-            trigger_info=trigger_info,
-            network_summary=network_summary,
-            risk_paths=risk_paths,
-            anomalies=anomalies,
-            compliance_matches=compliance_matches,
-            scoring_result=scoring_result,
-            governance_plan=governance_plan,
-            evidence_chains=evidence_chains,
-            resolved_entities=resolved_entities,
         )
 
     # ── Unified Intent ────────────────────────────────────────────

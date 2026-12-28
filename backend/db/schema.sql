@@ -1,4 +1,4 @@
--- WindEye 用户权限与审计日志系统 — 数据库初始化脚本
+-- 资本市场风险传导与协同治理监管系统 — 用户权限与审计日志数据库初始化脚本
 -- 使用方法: mysql -u root -p < schema.sql
 -- 或: mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS windeye DEFAULT CHARSET utf8mb4;"
 --      mysql -u root -p windeye < schema.sql

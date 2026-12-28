@@ -24,6 +24,12 @@ export default defineConfig({
    */
   hash: true,
 
+  /**
+   * SSE 直连地址（避免 dev 代理对事件流的缓冲）：
+   * - dev：默认直连后端 8002（CORS 已允许），可用环境变量 WINDEYE_SSE_BASE 覆盖
+   * - 生产：空 → 同域相对路径
+   */
+
   publicPath: PUBLIC_PATH,
   outputPath: process.env.OUTPUT_PATH || 'dist',
 
@@ -84,7 +90,7 @@ export default defineConfig({
    * @name layout 插件
    * @doc https://umijs.org/docs/max/layout-menu
    */
-  title: 'WindEye',
+  title: '资本市场风险协同监管与可信安全评测工具',
   layout: {
     locale: true,
     ...defaultSettings,
@@ -107,7 +113,7 @@ export default defineConfig({
     default: 'zh-CN',
     antd: true,
     // default true, when it is true, will use `navigator.language` overwrite default
-    baseNavigator: true,
+    baseNavigator: false,
   },
   /**
    * @name antd 插件
@@ -182,5 +188,7 @@ export default defineConfig({
   exportStatic: {},
   define: {
     'process.env.CI': process.env.CI,
+    WINDEYE_SSE_BASE:
+      process.env.WINDEYE_SSE_BASE || (UMI_ENV === 'dev' ? 'http://localhost:8002' : ''),
   },
 });

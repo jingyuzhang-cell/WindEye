@@ -1,5 +1,5 @@
 """
-Unified Redis client for WindEye.
+资本市场风险协同监管与可信安全评测工具统一 Redis 客户端。
 
 Provides sync + async access with graceful degradation when REDIS_ENABLED=false.
 All operations return None / False on failure rather than raising exceptions.

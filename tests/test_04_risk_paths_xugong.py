@@ -17,7 +17,7 @@ def main() -> int:
     seed_id = resolved.get("nodeId", "")
     api = "/api/v1/governance/risk-paths"
     body = {
-        "seedNames": [],
+        "seedNames": [seed_name] if seed_name else [],
         "seedIds": [seed_id] if seed_id else [],
         "maxHop": 2,
         "maxPathLength": 4,
@@ -36,9 +36,9 @@ def main() -> int:
     response = result.get("response")
     payload_body = response if isinstance(response, dict) else {}
     summary = payload_body.get("summary", {}) if isinstance(payload_body.get("summary"), dict) else {}
-    community_discovery = (
-        payload_body.get("communityDiscovery", {})
-        if isinstance(payload_body.get("communityDiscovery"), dict)
+    risk_transmission = (
+        payload_body.get("riskTransmission", {})
+        if isinstance(payload_body.get("riskTransmission"), dict)
         else {}
     )
     risk_paths = payload_body.get("riskPaths", []) if isinstance(payload_body.get("riskPaths"), list) else []
@@ -54,7 +54,9 @@ def main() -> int:
         and payload_body.get("success") is True
         and isinstance(summary, dict)
         and isinstance(payload_body.get("seedNodes"), list)
-        and isinstance(community_discovery, dict)
+        and isinstance(risk_transmission.get("paths"), list)
+        and isinstance(risk_transmission.get("rounds"), list)
+        and isinstance(risk_transmission.get("summary"), dict)
         and isinstance(risk_paths, list)
         and isinstance(community_risk_paths, list)
         and isinstance(view_model.get("highlightNodeIds", []), list)
@@ -86,7 +88,10 @@ def main() -> int:
             "highlightNodeCount": len(view_model.get("highlightNodeIds", [])) if isinstance(view_model, dict) else 0,
             "highlightEdgeCount": len(view_model.get("highlightEdgeIds", [])) if isinstance(view_model, dict) else 0,
             "highlightCommunityCount": len(view_model.get("highlightCommunityIds", [])) if isinstance(view_model, dict) else 0,
-            "communityDiscoveryKeys": sorted(community_discovery.keys()),
+            "riskTransmissionAlgorithm": risk_transmission.get("algorithm"),
+            "transmissionPathCount": len(risk_transmission.get("paths", [])),
+            "transmissionRoundCount": len(risk_transmission.get("rounds", [])),
+            "transmissionSummary": risk_transmission.get("summary", {}),
             "warnings": payload_body.get("warnings", []),
         },
     )

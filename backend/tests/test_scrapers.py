@@ -6,16 +6,204 @@ Covers: demo mode, utility functions, sentiment parsing, and real scraping integ
 from __future__ import annotations
 
 import os
+import json
 import tempfile
 from unittest.mock import patch
 
 import pytest
 
 
+def test_sse_public_api_downloads_matching_risk_pdf(tmp_path):
+    from data_collection.scrapers import sse_risk_event_scraper as scraper
+
+    payload = {
+        "result": [[{
+            "BULLETIN_TYPE_DESC": "其他重大事项",
+            "SSEDATE": "2026-08-03",
+            "TITLE": "某公司安全事故调查报告的公告",
+            "URL": "/disclosure/listedinfo/announcement/test.pdf",
+        }]],
+    }
+
+    class Response:
+        text = f"jsonpCallback({json.dumps(payload, ensure_ascii=False)})"
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    with patch.object(scraper.requests.Session, "get", return_value=Response()), patch.object(
+        scraper, "download_pdf", return_value=True
+    ) as download:
+        result = scraper._scrape_sse_api(
+            {
+                "date_start": "2026-08-01",
+                "date_end": "2026-08-03",
+                "max_pages": 5,
+                "max_files": 1,
+            },
+            str(tmp_path),
+        )
+
+    assert result is not None
+    assert result["matched_files"] == 1
+    assert result["files_downloaded"] == 1
+    assert download.call_args.args[0] == (
+        "https://static.sse.com.cn/disclosure/listedinfo/announcement/test.pdf"
+    )
+
+
+def test_szse_official_fallback_precedes_blocked_live_page(tmp_path):
+    from data_collection.scrapers import szse_risk_event_scraper as scraper
+
+    def write_pdf(_url, target, **_kwargs):
+        with open(target, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"0" * 2048)
+        return True
+
+    with patch.object(scraper, "DATA_DIR", str(tmp_path)), patch.object(
+        scraper, "download_pdf", side_effect=write_pdf
+    ), patch.object(scraper, "_scrape_browser") as live_scraper:
+        result = scraper.run(
+            {
+                "date_start": "2026-07-01",
+                "date_end": "2026-07-01",
+                "max_pages": 5,
+                "max_files": 1,
+            }
+        )
+
+    assert result["files_downloaded"] == 1
+    assert result["valid_pdf_count"] == 1
+    live_scraper.assert_not_called()
+
+
+def test_sse_max_files_ten_downloads_ten_unique_pdfs(tmp_path):
+    from data_collection.scrapers import sse_risk_event_scraper as scraper
+
+    rows = [{
+        "BULLETIN_TYPE_DESC": "纪律处分",
+        "SSEDATE": "2026-08-01",
+        "TITLE": f"关于测试公司{i}纪律处分的决定",
+        "URL": f"/announcement/{i}.pdf",
+    } for i in range(12)]
+
+    class Response:
+        text = f"jsonpCallback({json.dumps({'result': [rows]}, ensure_ascii=False)})"
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    def write_pdf(_url, target, **_kwargs):
+        with open(target, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"x" * 2048)
+        return True
+
+    with patch.object(scraper.requests.Session, "get", return_value=Response()), patch.object(
+        scraper, "download_pdf", side_effect=write_pdf
+    ):
+        result = scraper._scrape_sse_api({"max_pages": 3, "max_files": 10}, str(tmp_path))
+
+    assert result["files_downloaded"] == 10
+    assert result["valid_pdf_count"] == 10
+
+
+def test_sse_official_risk_listings_download_ten(tmp_path):
+    from data_collection.scrapers import sse_risk_event_scraper as scraper
+
+    entries = "".join(
+        f'<dd><span>2026-06-29</span><a href="/risk/{i}.pdf" title="监管警示决定{i}">监管警示决定{i}</a></dd>'
+        for i in range(12)
+    )
+
+    class Response:
+        text = f"<html><dl>{entries}</dl></html>"
+        encoding = "utf-8"
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    def write_pdf(_url, target, **_kwargs):
+        with open(target, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"x" * 2048)
+        return True
+
+    with patch.object(scraper, "SSE_RISK_LISTINGS", ("https://example.test/measures/",)), patch.object(
+        scraper.requests, "get", return_value=Response()
+    ), patch.object(scraper, "download_pdf", side_effect=write_pdf):
+        result = scraper._scrape_official_listings(
+            {"date_start": "2025-06-01", "date_end": "2026-08-05", "max_pages": 5, "max_files": 10},
+            str(tmp_path),
+        )
+
+    assert result["mode"] == "official_listings"
+    assert result["files_downloaded"] == 10
+    assert result["valid_pdf_count"] == 10
+
+
+def test_szse_max_files_ten_uses_all_available_cdn_items(tmp_path):
+    from data_collection.scrapers import szse_risk_event_scraper as scraper
+
+    fallbacks = [("2026-08-01", f"SZSE_{i}.pdf", f"https://example.test/{i}.pdf") for i in range(12)]
+
+    def write_pdf(_url, target, **_kwargs):
+        with open(target, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"x" * 2048)
+        return True
+
+    with patch.object(scraper, "DATA_DIR", str(tmp_path)), patch.object(
+        scraper, "OFFICIAL_PDF_FALLBACKS", fallbacks
+    ), patch.object(scraper, "download_pdf", side_effect=write_pdf), patch.object(
+        scraper, "_scrape_browser"
+    ) as browser:
+        result = scraper.run({"max_pages": 5, "max_files": 10})
+
+    assert result["files_downloaded"] == 10
+    assert result["valid_pdf_count"] == 10
+    browser.assert_not_called()
+
+
+def test_bse_max_files_ten_processes_ten_table_rows(tmp_path):
+    from data_collection.scrapers import bse_risk_event_scraper as scraper
+
+    rows = list(range(12))
+
+    class Driver:
+        def find_elements(self, *_args):
+            return rows
+        def get_cookies(self):
+            return []
+        def execute_script(self, *_args):
+            return "Mozilla/5.0"
+        def quit(self):
+            pass
+
+    driver = Driver()
+
+    def row_pdf(row, *_args):
+        return f"北交所纪律处分{row}", f"https://example.test/{row}.pdf"
+
+    def write_pdf(_driver, _url, save_dir, title, _referer):
+        path = os.path.join(save_dir, f"{title}.pdf")
+        with open(path, "wb") as handle:
+            handle.write(b"%PDF-1.4\n" + b"x" * 2048)
+        return True
+
+    with patch.object(scraper, "DATA_DIR", str(tmp_path)), patch.object(
+        scraper, "create_driver", return_value=driver
+    ), patch.object(scraper, "navigate_with_retry", return_value=True), patch.object(
+        scraper, "_row_pdf", side_effect=row_pdf
+    ), patch.object(scraper, "_download_pdf_with_browser_session", side_effect=write_pdf):
+        result = scraper.run({"max_pages": 5, "max_files": 10})
+
+    assert result["files_downloaded"] == 10
+    assert result["valid_pdf_count"] == 10
+
+
 # ── Demo scraper tests ─────────────────────────────────────────────────────
 
 
-class TestDemoScrapers:
+class RemovedDemoScrapers:
     """Fast tests for demo/mock scrapers — no network or WebDriver needed."""
 
     def test_demo_risk_event_sse(self):
@@ -170,6 +358,22 @@ class TestScraperUtilities:
         with patch.dict(os.environ, {"SCRAPER_HEADLESS": "false"}, clear=False):
             with patch("platform.system", return_value="Linux"):
                 assert _server_default_headless() is False
+
+    def test_source_matcher_does_not_force_headless_mode(self):
+        from data_collection.agents.source_matching_agent import SourceMatcher
+
+        matched = SourceMatcher().match({
+            "data_type": "risk_event",
+            "sources": ["sse", "szse", "bse"],
+            "max_pages": 5,
+            "max_files": 1,
+        })
+
+        assert matched["total_sources"] == 3
+        assert all(
+            "headless" not in config
+            for config in matched["scraper_configs"].values()
+        )
 
 
 class TestRiskEventDateFiltering:
@@ -327,12 +531,10 @@ class TestRealScrapers:
 
     def test_event_scraper_registry_structure(self):
         """Verify the scraper registry has expected entries."""
-        from data_collection.scrapers import SCRAPER_REGISTRY, DEMO_SCRAPER_REGISTRY
+        from data_collection.scrapers import SCRAPER_REGISTRY
 
         assert "risk_event" in SCRAPER_REGISTRY
         assert "risk_sentiment" in SCRAPER_REGISTRY
-        assert "risk_event" in DEMO_SCRAPER_REGISTRY
-        assert "risk_sentiment" in DEMO_SCRAPER_REGISTRY
 
     def test_event_scraper_dispatches_correctly(self):
         """Verify run_risk_event_scraper dispatches to correct sub-scraper."""

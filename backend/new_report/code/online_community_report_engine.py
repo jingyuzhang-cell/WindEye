@@ -22,13 +22,25 @@ class OnlineCommunityReportEngine:
         context: OnlineReportContext,
         bundle: PerspectiveBundle,
         report_req: Any,
+        authoritative: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        authoritative = authoritative or {}
         generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        report_id = f"WIND-COMP-{int(time.time() * 1000)}"
-        indicators = self._build_compliance_indicators(context, bundle)
+        report_id = str(authoritative.get("analysis_id") or f"WIND-COMP-{int(time.time() * 1000)}")
+        indicators = self._build_compliance_indicators_34(context)
+        scoring = authoritative.get("scoring") if isinstance(authoritative.get("scoring"), dict) else {}
+        authoritative_level = str(scoring.get("level") or "").strip()
+        authoritative_score = scoring.get("final_overall", scoring.get("base_overall", scoring.get("overall")))
+        if authoritative_level:
+            indicators["riskLevel"] = authoritative_level
+        if isinstance(authoritative_score, (int, float)):
+            indicators["totalScore"] = authoritative_score
         detail_indicators = self._build_indicator_details(context, bundle)
-        actions = self._build_actions(context, bundle)
-        sections = self._build_sections(context, bundle, actions)
+        actions = self._normalize_authoritative_actions(authoritative.get("governance_plan"))
+        if not actions:
+            actions = self._build_actions(context, bundle)
+        evidence_chains = authoritative.get("evidence_chains")
+        sections = self._build_sections(context, bundle, actions, evidence_chains)
         markdown = self._sections_to_markdown(context.subject_name, generated_at, sections)
         matched_rules = self._build_matched_rules(context, bundle)
         high_paths = [
@@ -120,7 +132,40 @@ class OnlineCommunityReportEngine:
         response.update(self._build_compatibility_payload(response, context, detail_indicators, actions))
         return response
 
+    @staticmethod
+    def _normalize_authoritative_actions(governance_plan: Any) -> list[dict[str, Any]]:
+        if not isinstance(governance_plan, dict):
+            return []
+        result: list[dict[str, Any]] = []
+        for index, item in enumerate(governance_plan.get("actions", []), start=1):
+            if not isinstance(item, dict):
+                continue
+            measure = str(item.get("measure") or item.get("description") or item.get("action") or "").strip()
+            if not measure:
+                continue
+            priority = str(item.get("priority") or "normal")
+            owner = str(item.get("department") or item.get("owner") or "协同治理专班")
+            target = str(item.get("target") or "风险关联主体")
+            risk_issue = str(item.get("risk_issue") or "风险治理事项")
+            result.append({
+                "actionId": str(item.get("actionId") or f"GOV-{index:03d}"),
+                "title": str(item.get("title") or risk_issue or target),
+                "description": measure,
+                "priority": "high" if priority in {"high", "urgent"} else "medium",
+                "owner": owner,
+                "target": target,
+                "risk_issue": risk_issue,
+                "measure": measure,
+                "department": owner,
+            })
+        return result
+
     def _build_compliance_indicators(self, context: OnlineReportContext, bundle: PerspectiveBundle) -> dict[str, Any]:
+        """[DEPRECATED] 旧计数启发式打分。
+
+        已被 :meth:`_build_compliance_indicators_34` 取代（34 指标引擎为唯一标准），
+        本方法保留用于兼容/回退，勿新增调用方。
+        """
         high = sum(1 for path in context.risk_paths if str(path.get("riskLevel") or path.get("risk_level") or "").lower() == "high")
         medium = sum(1 for path in context.risk_paths if str(path.get("riskLevel") or path.get("risk_level") or "").lower() == "medium")
         low = sum(1 for path in context.risk_paths if str(path.get("riskLevel") or path.get("risk_level") or "").lower() == "low")
@@ -159,6 +204,77 @@ class OnlineCommunityReportEngine:
                 {"name": "法规节点数量", "value": law_count},
                 {"name": "跨视角连接数量", "value": cross_count},
             ],
+        }
+
+    def _build_compliance_indicators_34(self, context: OnlineReportContext) -> dict[str, Any]:
+        """用 34 指标引擎（ComplianceIndicatorEngine）计算真实指标（唯一标准）。
+
+        一级权重 0.35/0.35/0.30，同 l1 下三级指标均分；totalScore = Σ(L1_weight × L1_score)。
+        与 ``evaluate(taskId)`` 的聚合口径一致。
+        """
+        from dra_ma.tools.compliance_indicator_engine import ComplianceIndicatorEngine
+
+        indicators = ComplianceIndicatorEngine.compute(
+            context.subgraph_nodes or [],
+            context.subgraph_edges or [],
+            context.risk_paths or [],
+            [],
+            None,
+            None,
+        )
+
+        l1_weights = {"数据合规性": 0.35, "算法合规性": 0.35, "内容合规性": 0.30}
+        l1_num: dict[str, float] = {}
+        l2_num: dict[tuple[str, str], float] = {}
+        counts: dict[str, int] = {}
+        l2_counts: dict[tuple[str, str], int] = {}
+        level3: list[dict[str, Any]] = []
+
+        for ind in indicators:
+            l1 = ind["l1"]
+            l2 = ind["l2"]
+            score = float(ind["objective"])
+            level3.append({
+                "id": ind["id"],
+                "name": ind["l3"],
+                "l1": l1,
+                "l2": l2,
+                "score": score,
+                "category": ind["category"],
+                "evidence": ind["evidence"],
+            })
+            l1_num[l1] = l1_num.get(l1, 0.0) + score
+            counts[l1] = counts.get(l1, 0) + 1
+            key = (l1, l2)
+            l2_num[key] = l2_num.get(key, 0.0) + score
+            l2_counts[key] = l2_counts.get(key, 0) + 1
+
+        level1 = [
+            {
+                "name": name,
+                "weight": l1_weights.get(name, 0.33),
+                "score": round(l1_num[name] / counts[name], 1) if counts.get(name) else 0,
+            }
+            for name in ("数据合规性", "算法合规性", "内容合规性")
+            if counts.get(name)
+        ]
+        level2 = [
+            {
+                "parent": parent,
+                "name": l2_name,
+                "score": round(l2_num[(parent, l2_name)] / l2_counts[(parent, l2_name)], 1),
+            }
+            for (parent, l2_name) in sorted(l2_num)
+        ]
+
+        total_score = round(sum(b["weight"] * b["score"] for b in level1), 1)
+        risk_level = "high" if total_score < 60 else ("medium" if total_score < 80 else "low")
+        return {
+            "totalScore": total_score,
+            "riskLevel": risk_level,
+            "level1": level1,
+            "level2": level2,
+            "level3": level3,
         }
 
     def _build_indicator_details(self, context: OnlineReportContext, bundle: PerspectiveBundle) -> list[dict[str, Any]]:
@@ -263,12 +379,17 @@ class OnlineCommunityReportEngine:
         context: OnlineReportContext,
         bundle: PerspectiveBundle,
         actions: list[dict[str, Any]],
+        evidence_chains: Any = None,
     ) -> list[dict[str, Any]]:
         top_paths = bundle.violation.get("topRiskPaths", [])[:5]
         top_path_lines = [
             f"{idx}. {item.get('renderedDescription') or item.get('pathDescription') or item.get('path_description') or item.get('description') or item.get('pathId')}"
             for idx, item in enumerate(top_paths, start=1)
         ] or ["暂无高价值风险路径摘要。"]
+        evidence_items = (
+            evidence_chains.get("chains", [])
+            if isinstance(evidence_chains, dict) else []
+        )
         sections = [
             {
                 "id": "executive-summary",
@@ -332,7 +453,8 @@ class OnlineCommunityReportEngine:
                 "title": "七、协同治理建议",
                 "summary": "建议围绕高风险路径、社区责任划分和法规依据补齐三个方向开展协同治理。",
                 "bullets": [
-                    f"{item['title']}：{item['description']}" for item in actions
+                    item.get("description") or item.get("title") or ""
+                    for item in actions
                 ],
             },
             {
@@ -342,6 +464,13 @@ class OnlineCommunityReportEngine:
                 "bullets": [
                     *(f"风险路径证据：{line}" for line in top_path_lines[:3]),
                     *(f"异常发现：{item.get('evidence')}" for item in context.anomaly_findings[:3] if isinstance(item, dict) and item.get("evidence")),
+                    *(
+                        f"证据链：{item.get('claim')}" + (
+                            f"，涉及节点：{', '.join(str(n) for n in (item.get('supporting_nodes') or [])[:4])}"
+                        ) if item.get('supporting_nodes') else ""
+                        for item in evidence_items[:5]
+                        if isinstance(item, dict) and item.get("claim")
+                    ),
                 ] or ["暂无附录证据。"],
             },
         ]
@@ -366,6 +495,30 @@ class OnlineCommunityReportEngine:
                 lines.append(f"- {bullet}")
             lines.append("")
         return "\n".join(lines).strip()
+
+    @staticmethod
+    def _compatibility_anomalies(
+        anomaly_findings: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Remap anomaly dict keys to the frontend ``AnomalyFinding`` interface.
+
+        Handles both the new canonical keys (``anomaly_type``, ``affected_entities``,
+        ``evidence``, ``confidence``) and the legacy internal keys (``type``, ``entities``,
+        ``description``) so that either upstream source produces a correct result.
+        """
+        remapped: list[dict[str, Any]] = []
+        for item in anomaly_findings or []:
+            if not isinstance(item, dict):
+                continue
+            remapped.append(
+                {
+                    "anomaly_type": item.get("anomaly_type") or item.get("type") or "异常",
+                    "affected_entities": item.get("affected_entities") or item.get("entities") or [],
+                    "evidence": item.get("evidence") or item.get("description") or "",
+                    "confidence": item.get("confidence") or 0.0,
+                }
+            )
+        return remapped
 
     def _build_compatibility_payload(
         self,
@@ -412,7 +565,7 @@ class OnlineCommunityReportEngine:
             "integrated_report": report["markdownReport"],
             "report_sections": report["reportSections"],
             "risk_paths": compatibility_paths,
-            "anomaly_findings": context.anomaly_findings,
+            "anomaly_findings": self._compatibility_anomalies(context.anomaly_findings),
             "compliance_matches": compliance_matches,
             "overall_risk_level": compliance["riskLevel"],
             "recommendations": [

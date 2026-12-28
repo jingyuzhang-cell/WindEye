@@ -140,20 +140,8 @@ export const EntityMessageBubble: React.FC<EntityMessageBubbleProps> = ({
           key={`entity-${idx}`}
           data-entity-id={entity.id}
           data-entity-type={entity.type}
-          onMouseEnter={() => onEntityHover?.(entity.id)}
-          onMouseLeave={() => onEntityHover?.(null)}
-          onClick={() => onEntityClick?.({ id: entity.id, type: entity.type, text: entity.id })}
-          style={{
-            color: isHighlighted ? DESIGN_TOKENS.ACCENT : DESIGN_TOKENS.TEXT_PRIMARY,
-            background: isHighlighted ? 'rgba(40, 85, 209, 0.2)' : 'rgba(40, 85, 209, 0.06)',
-            borderBottom: `2px solid ${isHighlighted ? DESIGN_TOKENS.ACCENT : 'rgba(40, 85, 209, 0.3)'}`,
-            cursor: 'pointer',
-            borderRadius: 2,
-            padding: '0 1px',
-            fontWeight: 500,
-            transition: 'all 0.15s ease',
-          }}
           onMouseEnter={(e) => {
+            onEntityHover?.(entity.id)
             e.currentTarget.style.background = 'rgba(40, 85, 209, 0.15)'
           }}
           onMouseLeave={(e) => {

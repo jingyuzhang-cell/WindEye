@@ -61,7 +61,7 @@ export function useCommunityGraph(
   options: UseCommunityGraphOptions,
 ) {
   const { graphData, selectedCommunityId, onNodeClick, onCommunityClick } = options;
-  const graphRef = useRef<G6.Graph | null>(null);
+  const graphRef = useRef<any>(null);
   const onNodeClickRef = useRef(onNodeClick);
   onNodeClickRef.current = onNodeClick;
   const onCommunityClickRef = useRef(onCommunityClick);

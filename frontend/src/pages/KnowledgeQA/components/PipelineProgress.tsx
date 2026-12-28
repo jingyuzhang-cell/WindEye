@@ -115,15 +115,15 @@ export const PipelineProgress: React.FC<PipelineProgressProps> = ({ stages, coll
 
           const icon =
             status === 'finish'
-              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement, {
+              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement<any>, {
                   style: { color: '#52c41a' },
                 })
               : status === 'error'
-              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement, {
+              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement<any>, {
                   style: { color: '#ff4d4f' },
                 })
               : status === 'process'
-              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement, {
+              ? React.cloneElement(STAGE_ICONS[id] as React.ReactElement<any>, {
                   style: { color: '#1677ff' },
                 })
               : STAGE_ICONS[id];

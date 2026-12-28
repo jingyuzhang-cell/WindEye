@@ -106,23 +106,15 @@ def parse_pdf_hybrid(file_path: str) -> Optional[str]:
     Falls back to OCR only when the majority of pages are empty.
     """
     text_result = parse_pdf_text(file_path)
-    demo_text = _normalize_demo_pdf_text(file_path, text_result)
-    if demo_text:
-        return demo_text
-
     if text_result and len(text_result.strip()) >= 50:
         return text_result
 
     logger.info(f"Text extraction yielded insufficient content for {file_path}, trying OCR...")
     ocr_result = parse_pdf_ocr(file_path)
-    demo_text = _normalize_demo_pdf_text(file_path, ocr_result)
-    if demo_text:
-        return demo_text
-
     if ocr_result and len(ocr_result.strip()) >= 20:
         return ocr_result
 
-    return _parse_demo_pdf_tail_text(file_path)
+    return None
 
 
 def _normalize_demo_pdf_text(file_path: str, extracted_text: str | None) -> Optional[str]:
@@ -130,7 +122,7 @@ def _normalize_demo_pdf_text(file_path: str, extracted_text: str | None) -> Opti
     filename = os.path.basename(file_path)
     if not filename.startswith("DEMO_"):
         return None
-    if extracted_text and "WindEye Demo Risk Event" not in extracted_text:
+    if extracted_text and "资本市场风险协同监管与可信安全评测工具演示风险事件" not in extracted_text:
         return None
     if extracted_text and "?" not in extracted_text:
         return None
@@ -143,12 +135,12 @@ def _normalize_demo_pdf_text(file_path: str, extracted_text: str | None) -> Opti
     _, exchange, date_text, company, title = parts
     company_name = company if company.endswith(("公司", "集团", "银行")) else f"{company}有限公司"
     return (
-        "WindEye Demo Risk Event\n"
+        "资本市场风险协同监管与可信安全评测工具演示风险事件\n"
         f"标题：{title}\n"
         f"公司：{company_name}\n"
         f"日期：{date_text}\n"
         f"来源：{exchange}\n"
-        "内容：该文件为 WindEye 演示采集生成的风险事件公告，用于验证数据采集、文件解析、主体抽取和图谱导入链路。\n"
+        "内容：该文件为资本市场风险协同监管与可信安全评测工具演示采集生成的风险事件公告，用于验证数据采集、文件解析、主体抽取和图谱导入链路。\n"
         "风险：股票交易异常波动、监管关注、纪律处分或风险提示。\n"
     )
 

@@ -1,9 +1,12 @@
 ﻿import type { RequestOptions } from '@@/plugin-request/request';
 import type { RequestConfig } from '@umijs/max';
-import { message, notification } from 'antd';
+import { message as antdMessage, notification } from 'antd';
 import { history } from '@umijs/max';
 import { isDevAuthBypassEnabled } from '@/auth/devAuthBypass';
 import { clearTokens, getAccessToken } from '@/auth/tokenStore';
+import { getStaticMessage } from '@/utils/staticMessage';
+
+const msg = () => getStaticMessage() || antdMessage;
 
 // 错误处理方案： 错误类型
 enum ErrorShowType {
@@ -72,10 +75,10 @@ export const errorConfig: RequestConfig = {
               // do nothing
               break;
             case ErrorShowType.WARN_MESSAGE:
-              message.warning(errorMessage);
+              msg().warning(errorMessage);
               break;
             case ErrorShowType.ERROR_MESSAGE:
-              message.error(errorMessage);
+              msg().error(errorMessage);
               break;
             case ErrorShowType.NOTIFICATION:
               notification.open({
@@ -87,7 +90,7 @@ export const errorConfig: RequestConfig = {
               // TODO: redirect
               break;
             default:
-              message.error(errorMessage);
+              msg().error(errorMessage);
           }
         }
       } else if (error.response) {
@@ -105,20 +108,20 @@ export const errorConfig: RequestConfig = {
             );
             history.replace(`/user/login?redirect=${redirect}`);
           }
-          message.error('登录状态已失效，请重新登录');
+          msg().error('登录状态已失效，请重新登录');
         } else if (error.response.status === 403) {
-          message.error('无权限执行此操作');
+          msg().error('无权限执行此操作');
         } else {
-          message.error(formatResponseError(error));
+          msg().error(formatResponseError(error));
         }
       } else if (error.request) {
         // 请求已经成功发起，但没有收到响应
         // \`error.request\` 在浏览器中是 XMLHttpRequest 的实例，
         // 而在node.js中是 http.ClientRequest 的实例
-        message.error('None response! Please retry.');
+        msg().error('None response! Please retry.');
       } else {
         // 发送请求时出了点问题
-        message.error('Request error, please retry.');
+        msg().error('Request error, please retry.');
       }
     },
   },
@@ -143,7 +146,7 @@ export const errorConfig: RequestConfig = {
       const { data } = response as unknown as ResponseStructure;
 
       if (data?.success === false) {
-        message.error('请求失败！');
+        msg().error('请求失败！');
       }
       return response;
     },

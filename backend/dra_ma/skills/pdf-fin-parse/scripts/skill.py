@@ -28,8 +28,9 @@ from typing import Any, Dict, Optional
 sys.path.insert(0, str(Path(__file__).parent))
 
 from vlm_client import (  # noqa: E402
-    VLMError, VLMConfig, vlm_config_from_env, parse_page_via_vlm,
-    repair_cells_via_vlm,
+    VISION_SERVICE_UNAVAILABLE,
+    VLMError, VLMConfig, VisionServiceUnavailable, vlm_config_from_env,
+    parse_page_via_vlm, repair_cells_via_vlm,
 )
 from pdf_renderer import render_pdf_pages, count_pdf_pages              # noqa: E402
 from prompts import build_prompt, list_modes                            # noqa: E402
@@ -238,6 +239,21 @@ def _process_single_page(
                     _log(f"[repair] page {page_no} repair failed (continue): {e}")
         save_per_page(pages_dir, page_no, page_result)
         return page_result, None
+    except VisionServiceUnavailable as e:
+        # P0：视觉服务不可用（404/密钥/配置错误）→ 降级本地规则/OCR，不阻断 pipeline
+        _err(f"page {page_no} vision unavailable, fallback to rules: {e}")
+        try:
+            page_result = extract_page_via_rules(pdf_path, page_no, password=password)
+            page_result["engine"] = "rules-fallback"
+            page_result["vision_error"] = VISION_SERVICE_UNAVAILABLE
+            save_per_page(pages_dir, page_no, page_result)
+            return page_result, None
+        except Exception as fallback_exc:                # noqa: BLE001
+            _err(f"page {page_no} rules fallback failed: {fallback_exc}")
+            return None, {
+                "page": page_no,
+                "reason": f"{VISION_SERVICE_UNAVAILABLE}: {e}; FallbackError: {fallback_exc}",
+            }
     except VLMError as e:
         _err(f"page {page_no} failed: {e}")
         return None, {"page": page_no, "reason": f"VLMError: {e}"}

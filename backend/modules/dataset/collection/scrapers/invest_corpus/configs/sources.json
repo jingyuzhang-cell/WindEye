@@ -1,0 +1,238 @@
+{
+  "user_agent": "InvestCorpusCrawler/0.1 (+https://example.com/contact)",
+  "output_dir": "data",
+  "min_text_chars": 250,
+  "keywords": [
+    "投研",
+    "投顾",
+    "投资顾问",
+    "投资咨询",
+    "基金投顾",
+    "智能投顾",
+    "研究报告",
+    "策略",
+    "资产配置",
+    "风险提示",
+    "投资者教育",
+    "估值",
+    "行业研究",
+    "宏观",
+    "证券",
+    "资本市场"
+  ],
+  "sources": [
+    {
+      "name": "sse_research_reports",
+      "start_urls": [
+        "https://www.sse.com.cn/aboutus/research/report/",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_2.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_3.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_4.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_5.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_6.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_7.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_8.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_9.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_10.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_11.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_12.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_13.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_14.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_15.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_16.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_17.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_18.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_19.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_20.shtml",
+        "https://www.sse.com.cn/aboutus/research/report/s_list_21.shtml"
+      ],
+      "allowed_domains": [
+        "www.sse.com.cn",
+        "static.sse.com.cn"
+      ],
+      "include_patterns": [
+        "/aboutus/research/report/",
+        "/files/",
+        ".pdf"
+      ],
+      "exclude_patterns": [
+        "javascript:",
+        "mailto:",
+        "/english/",
+        "/site/cht/"
+      ],
+      "max_pages": 400,
+      "max_depth": 2,
+      "delay_seconds": 1.0,
+      "respect_robots": true
+    },
+    {
+      "name": "szse_research_reports",
+      "start_urls": [
+        "https://www.szse.cn/aboutus/research/research/report/index.html",
+        "https://www.szse.cn/aboutus/research/research/report/index_1.html",
+        "https://www.szse.cn/aboutus/research/research/report/index_2.html",
+        "https://www.szse.cn/aboutus/research/research/report/index_3.html",
+        "https://www.szse.cn/aboutus/research/research/report/index_4.html",
+        "https://www.szse.cn/aboutus/research/research/report/index_5.html"
+      ],
+      "allowed_domains": [
+        "www.szse.cn"
+      ],
+      "include_patterns": [
+        "/aboutus/research/research/report/",
+        ".pdf"
+      ],
+      "exclude_patterns": [
+        "javascript:",
+        "mailto:",
+        "/English/"
+      ],
+      "max_pages": 200,
+      "max_depth": 2,
+      "delay_seconds": 1.0,
+      "respect_robots": true
+    },
+    {
+      "name": "csrc_investor_education",
+      "start_urls": [
+        "https://www.csrc.gov.cn/csrc/c100211/common_list.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_2.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_3.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_4.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_5.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_6.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_7.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_8.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_9.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_10.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_11.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_12.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_13.shtml",
+        "https://www.csrc.gov.cn/csrc/c100211/common_list_14.shtml"
+      ],
+      "allowed_domains": [
+        "www.csrc.gov.cn"
+      ],
+      "include_patterns": [
+        "/csrc/c100211/",
+        "/content.shtml"
+      ],
+      "exclude_patterns": [
+        "javascript:",
+        "mailto:"
+      ],
+      "max_pages": 500,
+      "max_depth": 2,
+      "delay_seconds": 1.0,
+      "respect_robots": true
+    },
+    {
+      "name": "sse_investor_education",
+      "start_urls": [
+        "https://edu.sse.com.cn/"
+      ],
+      "allowed_domains": [
+        "edu.sse.com.cn",
+        "www.sse.com.cn"
+      ],
+      "include_patterns": [
+        "edu.sse.com.cn",
+        "/investor/",
+        "/aboutus/mediacenter/"
+      ],
+      "exclude_patterns": [
+        "javascript:",
+        "mailto:",
+        "/english/",
+        "/site/cht/"
+      ],
+      "max_pages": 30,
+      "max_depth": 2,
+      "delay_seconds": 1.0,
+      "respect_robots": true
+    },
+    {
+      "name": "szse_investor_education",
+      "start_urls": [
+        "https://www.szse.cn/www/investor/knowledge/",
+        "https://www.szse.cn/www/investor/knowledge/index_1.html",
+        "https://www.szse.cn/www/investor/knowledge/index_2.html",
+        "https://www.szse.cn/www/investor/knowledge/index_3.html",
+        "https://www.szse.cn/www/investor/knowledge/index_4.html",
+        "https://www.szse.cn/www/investor/knowledge/index_5.html",
+        "https://www.szse.cn/www/investor/knowledge/index_6.html",
+        "https://www.szse.cn/www/investor/knowledge/index_7.html",
+        "https://www.szse.cn/www/investor/knowledge/index_8.html",
+        "https://www.szse.cn/www/investor/knowledge/index_9.html",
+        "https://www.szse.cn/www/investor/knowledge/index_10.html",
+        "https://www.szse.cn/www/investor/knowledge/index_11.html",
+        "https://www.szse.cn/www/investor/knowledge/index_12.html",
+        "https://www.szse.cn/www/investor/knowledge/index_13.html",
+        "https://www.szse.cn/www/investor/knowledge/index_14.html",
+        "https://www.szse.cn/www/investor/knowledge/index_15.html",
+        "https://www.szse.cn/www/investor/knowledge/index_16.html",
+        "https://www.szse.cn/www/investor/knowledge/index_17.html",
+        "https://www.szse.cn/www/investor/knowledge/index_18.html",
+        "https://www.szse.cn/www/investor/knowledge/index_19.html",
+        "https://www.szse.cn/www/investor/knowledge/index_20.html",
+        "https://www.szse.cn/www/investor/knowledge/index_21.html",
+        "https://www.szse.cn/www/investor/knowledge/index_22.html",
+        "https://www.szse.cn/www/investor/knowledge/index_23.html",
+        "https://www.szse.cn/www/investor/knowledge/index_24.html",
+        "https://www.szse.cn/www/investor/knowledge/index_25.html",
+        "https://www.szse.cn/www/investor/knowledge/index_26.html",
+        "https://www.szse.cn/www/investor/knowledge/index_27.html",
+        "https://www.szse.cn/www/investor/knowledge/index_28.html",
+        "https://www.szse.cn/www/investor/knowledge/index_29.html",
+        "https://www.szse.cn/www/investor/knowledge/index_30.html",
+        "https://www.szse.cn/www/investor/knowledge/index_31.html",
+        "https://www.szse.cn/www/investor/knowledge/index_32.html",
+        "https://www.szse.cn/www/investor/knowledge/index_33.html",
+        "https://www.szse.cn/www/investor/knowledge/index_34.html",
+        "https://www.szse.cn/www/investor/knowledge/index_35.html",
+        "https://www.szse.cn/www/investor/knowledge/index_36.html",
+        "https://www.szse.cn/www/investor/knowledge/index_37.html",
+        "https://www.szse.cn/www/investor/knowledge/index_38.html",
+        "https://www.szse.cn/www/investor/knowledge/index_39.html",
+        "https://www.szse.cn/www/investor/knowledge/index_40.html",
+        "https://www.szse.cn/www/investor/knowledge/index_41.html",
+        "https://www.szse.cn/www/investor/warning/",
+        "https://www.szse.cn/www/investor/warning/index_1.html",
+        "https://www.szse.cn/www/investor/warning/index_2.html",
+        "https://www.szse.cn/www/investor/warning/index_3.html",
+        "https://www.szse.cn/www/investor/warning/index_4.html",
+        "https://www.szse.cn/www/investor/warning/index_5.html",
+        "https://www.szse.cn/www/investor/warning/index_6.html",
+        "https://www.szse.cn/www/investor/warning/index_7.html",
+        "https://www.szse.cn/www/investor/warning/index_8.html",
+        "https://www.szse.cn/www/investor/warning/index_9.html",
+        "https://www.szse.cn/www/investor/warning/index_10.html",
+        "https://www.szse.cn/www/investor/warning/index_11.html",
+        "https://www.szse.cn/www/investor/warning/index_12.html",
+        "https://www.szse.cn/www/investor/warning/index_13.html",
+        "https://www.szse.cn/www/investor/warning/index_14.html"
+      ],
+      "allowed_domains": [
+        "www.szse.cn",
+        "investor.szse.cn"
+      ],
+      "include_patterns": [
+        "/www/investor/",
+        "investor.szse.cn",
+        "/index/update/"
+      ],
+      "exclude_patterns": [
+        "javascript:",
+        "mailto:",
+        "/English/",
+        "/video/"
+      ],
+      "max_pages": 1300,
+      "max_depth": 2,
+      "delay_seconds": 1.0,
+      "respect_robots": true
+    }
+  ]
+}
+

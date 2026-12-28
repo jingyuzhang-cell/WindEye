@@ -65,6 +65,7 @@ export default function SystemUsers({ embedded = false }: SystemUsersProps) {
       title: '状态',
       dataIndex: 'status',
       valueType: 'select',
+      search: false,
       valueEnum: {
         0: { text: '禁用', status: 'Default' },
         1: { text: '启用', status: 'Success' },
@@ -120,6 +121,12 @@ export default function SystemUsers({ embedded = false }: SystemUsersProps) {
         actionRef={actionRef}
         rowKey="id"
         columns={columns}
+        options={false}
+        pagination={{
+          defaultPageSize: 10,
+          pageSizeOptions: [10, 20, 50],
+          showSizeChanger: true,
+        }}
         request={async (params) => {
           const res = await systemApi.users({
             page: params.current,
@@ -129,11 +136,17 @@ export default function SystemUsers({ embedded = false }: SystemUsersProps) {
           });
           return { data: res.data, total: res.total, success: res.success };
         }}
-        toolBarRender={() => [
-          <Button key="new" type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
-            新建用户
-          </Button>,
-        ]}
+        search={{
+          labelWidth: 64,
+          span: 8,
+          defaultCollapsed: false,
+          optionRender: (_searchConfig, _formProps, dom) => [
+            ...dom,
+            <Button key="new" type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
+              新建用户
+            </Button>,
+          ],
+        }}
       />
       <Modal
         title={editingUser ? '编辑用户' : '新建用户'}
@@ -145,7 +158,12 @@ export default function SystemUsers({ embedded = false }: SystemUsersProps) {
             await systemApi.updateUser(editingUser.id, values);
             message.success('用户已更新');
           } else {
-            await systemApi.createUser(values);
+            // 新建用户默认分配"普通用户"角色
+            const defaultRole = roles.find((r: any) => r.roleName === '普通用户' || r.roleCode === 'user');
+            await systemApi.createUser({
+              ...values,
+              roleIds: defaultRole ? [defaultRole.id] : [],
+            });
             message.success('用户已创建');
           }
           closeModal();
@@ -187,14 +205,26 @@ export default function SystemUsers({ embedded = false }: SystemUsersProps) {
           <Form.Item name="phone" label="手机号">
             <Input />
           </Form.Item>
-          <Form.Item name="roleIds" label="角色">
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="请选择角色"
-              options={roles.map((role) => ({ label: role.roleName, value: role.id }))}
-            />
-          </Form.Item>
+          {editingUser && (
+            <Form.Item
+              name="roleIds"
+              label="角色"
+              rules={[{ required: true, message: '请至少选择一个角色' }]}
+              tooltip="为用户分配系统角色，不同角色拥有不同的权限范围"
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="请选择角色"
+                options={roles
+                  .filter((role) => role.roleName === '管理员' || role.roleName === '普通用户')
+                  .map((role) => ({
+                    label: role.roleName,
+                    value: role.id,
+                  }))}
+              />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
     </>

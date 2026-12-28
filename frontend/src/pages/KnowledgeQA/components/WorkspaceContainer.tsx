@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'
-import { Input, Spin, Empty, Tag, Typography, Upload, Button } from 'antd'
-import { SendOutlined, ClearOutlined, UploadOutlined, FileTextOutlined, CloseOutlined, LoadingOutlined, SearchOutlined } from '@ant-design/icons'
+import { Input, Spin, Empty, Tag, Typography, Button } from 'antd'
+import { SendOutlined, ClearOutlined } from '@ant-design/icons'
 import { EntityMessageBubble } from './EntityMessageBubble'
 import { RiskEntityCard } from './RiskEntityCard'
 import { ContextTagBar, ContextEntity } from './ContextTagBar'
@@ -44,12 +44,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<any>(null)
 
-  const uploadedFile = useAgentStore((s) => s.uploadedFile)
-  const fileUploading = useAgentStore((s) => s.fileUploading)
-  const uploadFile = useAgentStore((s) => s.uploadFile)
-  const clearUploadedFile = useAgentStore((s) => s.clearUploadedFile)
   const confirmEntityCandidate = useAgentStore((s) => s.confirmEntityCandidate)
-  const storeError = useAgentStore((s) => s.error)
 
   useEffect(() => {
     if (!contextInjectedEntity) return
@@ -70,15 +65,10 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
   }, [contextInjectedEntity])
 
   useEffect(() => {
-    const container = messagesContainerRef.current
-    if (!container) return
-    const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight
-    if (distanceToBottom < 96) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    }
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, isLoading])
 
-  const handleSend = useCallback(async () => {
+  const handleSend = useCallback(() => {
     const text = input.trim()
     if (!text || isLoading) return
     let fullQuery = text
@@ -88,21 +78,12 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
     if (contextTags.length > 0) {
       fullQuery = `Context: ${contextTags.map(t => t.label || t.id).join(', ')}. Query: ${fullQuery}`
     }
-    try {
-      await onSendMessage(fullQuery)
-      setInput('')
-      inputRef.current?.focus()
-    } catch {
-      // Keep input text on failure
-    }
+    setInput('')
+    inputRef.current?.focus()
+    onSendMessage(fullQuery).catch(() => {})
   }, [input, isLoading, onSendMessage, graphInjectedEntity, contextTags])
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
-  }
+
 
   const handleRemoveTag = (id: string) => {
     setContextTags((prev) => prev.filter((t) => t.id !== id))
@@ -215,30 +196,51 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
                   <div style={{ marginLeft: 44, marginBottom: 12 }}>
                     <div
                       style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        padding: 10,
                         background: '#fff',
                         border: '1px solid #dbeafe',
-                        borderRadius: 8,
+                        borderRadius: 10,
                         boxShadow: '0 6px 16px rgba(15, 23, 42, 0.06)',
-                        maxHeight: 260,
-                        overflowY: 'auto',
+                        overflow: 'hidden',
                       }}
                     >
-                      {msg.data.entityCandidates.candidates.map((candidate: EntityCandidate, index: number) => (
+                      <div style={{
+                        padding: '10px 14px',
+                        background: '#eff6ff',
+                        borderBottom: '1px solid #dbeafe',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: '#1e40af',
+                      }}>
+                        请确认主体 — 找到 {msg.data.entityCandidates.candidates.length} 个匹配结果
+                      </div>
+                      <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 0,
+                        maxHeight: 360,
+                        overflowY: 'auto',
+                        minWidth: 280,
+                      }}>
+                      {msg.data.entityCandidates.candidates.map((candidate: EntityCandidate, index: number) => {
+                        return (
                         <Button
                           key={`${candidate.kg_node_id || candidate.canonical_name}-${index}`}
+                          type="text"
                           size="small"
+                          block
                           style={{
                             height: 'auto',
-                            minHeight: 32,
+                            minHeight: 42,
                             display: 'flex',
-                            justifyContent: 'space-between',
+                            alignItems: 'center',
                             width: '100%',
                             whiteSpace: 'normal',
                             textAlign: 'left',
+                            padding: '10px 14px',
+                            borderRadius: 0,
+                            borderBottom: index < (msg.data?.entityCandidates?.candidates.length ?? 0) - 1 ? '1px solid #f0f5ff' : 'none',
+                            lineHeight: 1.5,
+                            fontWeight: 600,
                           }}
                           onClick={() => {
                             const payload = msg.data?.entityCandidates
@@ -246,14 +248,12 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
                             confirmEntityCandidate(payload.alias, candidate, payload.originalQuery)
                           }}
                         >
-                          <span style={{ fontWeight: 600 }}>{candidate.canonical_name}</span>
-                          <span style={{ marginLeft: 8, color: '#64748b', fontSize: 12 }}>
-                            {candidate.entity_type === 'PERSON' ? '人物' : '企业'} · {Math.round((candidate.confidence || 0) * 100)}%
-                          </span>
+                          {candidate.canonical_name}
                         </Button>
-                      ))}
+                      )})}
                     </div>
                   </div>
+                </div>
                 )}
                 {msg.role === 'assistant' && (msg.data?.output || pendingRecommendations) && (
                   <div style={{ marginLeft: 44, marginBottom: 12 }}>
@@ -375,75 +375,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
           }}
         />
 
-        {/* 文件上传区域 */}
-        <div style={{ marginBottom: 8 }}>
-          {uploadedFile ? (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '6px 10px',
-                background: '#f0f5ff',
-                borderRadius: 8,
-                border: '1px solid #d6e4ff',
-              }}
-            >
-              <FileTextOutlined style={{ color: '#2855D1', fontSize: 14 }} />
-              <span style={{ fontSize: 12, flex: 1, color: '#1e40af' }}>
-                {uploadedFile.filename}
-                <span style={{ color: '#64748b', marginLeft: 6 }}>
-                  ({uploadedFile.char_count} 字符{uploadedFile.truncated ? '，已截断' : ''})
-                </span>
-              </span>
-              {uploadedFile.truncated && (
-                <span style={{ fontSize: 11, color: '#fa8c16' }}>内容过长，已自动截取前 50,000 字符</span>
-              )}
-              <Button
-                type="primary"
-                size="small"
-                icon={<SearchOutlined />}
-                onClick={() => {
-                  onSendMessage('请分析该文件中的风险信息')
-                }}
-                disabled={isLoading}
-                style={{ fontSize: 12 }}
-              >
-                协同治理
-              </Button>
-              <Button
-                type="text"
-                size="small"
-                icon={<CloseOutlined />}
-                onClick={clearUploadedFile}
-                style={{ color: '#94a3b8' }}
-              />
-            </div>
-          ) : (
-            <Upload
-              accept=".txt,.md,.docx,.pdf"
-              showUploadList={false}
-              beforeUpload={(file) => {
-                uploadFile(file)
-                return false
-              }}
-              disabled={fileUploading || isLoading}
-            >
-              <Button
-                icon={fileUploading ? <LoadingOutlined /> : <UploadOutlined />}
-                size="small"
-                type="text"
-                disabled={fileUploading || isLoading}
-                style={{ fontSize: 12, color: '#64748b' }}
-              >
-                {fileUploading ? '上传中...' : '上传文本文件 (.txt .md .docx .pdf)'}
-              </Button>
-            </Upload>
-          )}
-          {storeError && (
-            <div style={{ fontSize: 11, color: '#f5222d', marginTop: 4, paddingLeft: 4 }}>{storeError}</div>
-          )}
-        </div>
+{/* 文件上传区域已移除 */}
 
         <div
           style={{
@@ -460,7 +392,12 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  handleSend()
+                }
+              }}
               placeholder={
                 contextTags.length > 0
                   ? 'Continue with context constraints, or enter a new question...'
@@ -477,7 +414,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
                 background: 'transparent',
                 padding: 0,
               }}
-              disabled={isLoading || fileUploading}
+              disabled={isLoading}
             />
             <button
               onClick={handleSend}
@@ -517,9 +454,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
             display: 'block',
             paddingLeft: 4,
           }}
-        >
-          Enter 发送 · Shift+Enter 换行 · 双击图谱节点添加上下文
-        </span>
+        />
       </div>
     </div>
   )

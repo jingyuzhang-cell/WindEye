@@ -1,0 +1,151 @@
+API 测试脚本运行说明
+====================
+
+默认服务地址: http://10.0.226.101:8002
+默认查询主体: 徐工集团工程机械股份有限公司
+
+如需修改默认值，编辑对应脚本顶部的 DEFAULT_BASE_URL / DEFAULT_COMPANY。
+
+
+1. 运行方式
+
+   cd "C:\Users\a\Desktop\windeye\docs\调用API"
+
+   # 全部使用默认值
+   python api-tests\test_01_search_all.py
+   python api-tests\test_02_expand.py
+   python api-tests\test_03_community_discovery.py
+   python api-tests\test_04_risk_paths.py
+   python api-tests\test_05_compliance_report.py
+
+   # 指定服务地址和公司
+   python api-tests\test_01_search_all.py http://10.0.226.101:8001 "上海电气"
+
+   # 用 JSON 文件覆盖请求参数
+   python api-tests\test_01_search_all.py http://10.0.226.101:8001 api-tests\minimal_search_all.json
+   python api-tests\test_02_expand.py http://10.0.226.101:8001 "徐工集团工程机械股份有限公司" api-tests\minimal_expand.json
+   python api-tests\test_03_community_discovery.py http://10.0.226.101:8001 "徐工集团工程机械股份有限公司" api-tests\minimal_governance_seed.json
+
+   # 用内联 JSON 覆盖
+   python api-tests\test_02_expand.py http://10.0.226.101:8001 "徐工集团工程机械股份有限公司" "{\"depth\":2}"
+
+
+2. API 与输出文件
+
+   test_01_search_all.py        POST /api/v1/graph/search-all              → output\01_search_all.json
+   test_02_expand.py            POST /api/v1/graph/expand/{node_id}        → output\02_expand.json
+   test_03_community_discovery.py POST /api/v1/governance/community-discovery → output\03_community_discovery.json
+   test_04_risk_paths.py        POST /api/v1/governance/risk-paths         → output\04_risk_paths.json
+   test_05_compliance_report.py POST /api/v1/governance/compliance-report  → output\05_compliance_report.json + output\*.docx
+
+
+3. 各接口验证项（v2.0 最新系统实现）
+
+   test_03_community_discovery.py（文档 §6）
+     验证: success, traceId, selectedMethod, seedNodes
+           subgraph（证据子图 nodes + edges）
+           connectedSubgraph, communities（含 size / density / members）
+           summary (communityCount / nodeCount)
+           entityCommunityMap, visualization
+     共 12 项检查
+
+   test_04_risk_paths.py（文档 §7）
+     验证: success, traceId, elapsedMs, seedNodes
+           riskPaths（含 pathId / riskLevel / score）
+           subgraphNodes, subgraphEdges（证据子图）
+           summary (riskPathCount / nodeCount)
+           riskTransmission, communityRiskPaths, entityResolution
+     共 15 项检查
+
+   test_05_compliance_report.py（文档 §8）
+     验证: success, traceId, reportId, subject, generatedAt, elapsedMs
+           report（title / executiveSummary / sections / recommendations）
+           compliance（riskLevel / status / matchedRules / violations）
+           complianceIndicators, governance（actions / timeline / priority）
+           viewModel, communityResult（subgraph + communities）
+           riskResult（riskPaths）, pipelineTrace, entityResolution
+           exportFiles.docx.downloadUrl, .docx 文件下载
+     共 27 项检查
+
+
+4. 开放 API 测试脚本（v2.0）
+
+   # 三个开放端点，输入实体名称即可调用
+   python api-tests\test_open_01_community.py
+   python api-tests\test_open_02_risk_paths.py
+   python api-tests\test_open_03_governance_report.py
+
+   # 指定服务地址和公司
+   python api-tests\test_open_01_community.py http://10.0.226.101:8002 "上海电气"
+
+   # 用 JSON 文件覆盖请求参数
+   python api-tests\test_open_01_community.py http://10.0.226.101:8002 "徐工集团工程机械股份有限公司" api-tests\minimal_open_community.json
+
+
+5. 开放 API 与输出文件
+
+   test_open_01_community.py        POST /api/open/v1/community          → output\open_01_community.json
+   test_open_02_risk_paths.py       POST /api/open/v1/risk-paths         → output\open_02_risk_paths.json
+   test_open_03_governance_report.py POST /api/open/v1/governance-report → output\open_03_governance_report.json + output\open_*.docx
+
+
+6. 开放 API 验证项
+
+   test_open_01_community.py
+     请求: {"entity": "公司名", "topK": 50}
+     验证: success, code=OK, traceId
+           data.subject（id / name / type）
+           data.community（id / name / size / riskLevel）
+           data.communityCount, data.communities[]
+           data.keyMembers[]（id / name / role）
+           data.subgraph（nodeCount / edgeCount / nodes[] / edges[]）
+           data.summary
+     共 21 项检查
+
+   test_open_02_risk_paths.py
+     请求: {"entity": "公司名", "topK": 5}
+     验证: success, code=OK, traceId
+           data.subject, data.pathCount
+           data.paths[]（id / riskLevel / score / description / steps / evidenceCount）
+           data.subgraph（nodeCount / edgeCount / nodes[] / edges[]）
+     共 11 项检查
+
+   test_open_03_governance_report.py
+     请求: {"entity": "公司名", "format": "docx"}
+     验证: success, code=OK, traceId
+           data.reportId, data.title, data.generatedAt, data.subject
+           data.riskLevel, data.totalScore, data.executiveSummary
+           data.compliance（matchedRuleCount / violationCount）
+           data.keyFindings[], data.recommendations[]
+           data.governanceActions[]（title / priority / owner）
+           data.downloadUrl, .docx 文件下载
+           data.subgraph（nodeCount / edgeCount / nodes[] / edges[]）
+           data.communities[], data.communityCount
+           data.riskPaths[], data.riskPathCount
+           data.communityRiskPaths[], data.reportSections[]
+           data.pipelineTrace
+     共 28 项检查
+
+
+7. 自定义默认参数
+
+   每个脚本顶部都有三个可编辑区域：
+
+   DEFAULT_BASE_URL  - 服务地址
+   DEFAULT_COMPANY   - 默认公司名
+   DEFAULT_REQUEST   - 默认请求体，已按 v2.0 文档字段配置：
+                       search-all: query、depth、limit、type
+                       expand: depth、limit（node_id 是路径参数，由脚本自动解析并拼入 URL）
+                       governance: seedIds / seedNames、maxHop、maxPathLength、riskPathLimit 等
+
+
+8. 路径参数说明
+
+   test_02_expand.py 的 node_id 不写在 JSON Body 中。
+   脚本会先调用 /api/v1/graph/search-all，根据公司名取得 matchedNodes[0].id，
+   然后调用 /api/v1/graph/expand/{node_id}。
+
+
+9. 公共模块
+
+   api_test_common.py  所有脚本共用的 HTTP 调用、参数解析、节点解析等工具函数。

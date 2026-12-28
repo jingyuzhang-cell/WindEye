@@ -1,0 +1,20 @@
+{
+  "徐工": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=徐工&depth=2&layer=all&limit=500",
+    "nodes": 0,
+    "edges": 0,
+    "label_counts": {},
+    "top_label_combos": [],
+    "first5_labels": [],
+    "error": "UnicodeEncodeError: 'ascii' codec can't encode characters in position 31-32: ordinal not in range(128)"
+  },
+  "恒大": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=恒大&depth=2&layer=all&limit=500",
+    "nodes": 0,
+    "edges": 0,
+    "label_counts": {},
+    "top_label_combos": [],
+    "first5_labels": [],
+    "error": "UnicodeEncodeError: 'ascii' codec can't encode characters in position 31-32: ordinal not in range(128)"
+  }
+}

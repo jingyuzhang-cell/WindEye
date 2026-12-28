@@ -1,6 +1,9 @@
 import { useIntl } from '@umijs/max';
-import { Button, message, notification } from 'antd';
+import { Button, message as antdMessage, notification } from 'antd';
 import defaultSettings from '../config/defaultSettings';
+import { getStaticMessage } from '@/utils/staticMessage';
+
+const msg = () => getStaticMessage() || antdMessage;
 
 const { pwa } = defaultSettings;
 const isHttps = document.location.protocol === 'https:';
@@ -23,7 +26,7 @@ const clearCache = () => {
 if (pwa) {
   // Notify user if offline now
   window.addEventListener('sw.offline', () => {
-    message.warning(useIntl().formatMessage({ id: 'app.pwa.offline' }));
+    msg().warning(useIntl().formatMessage({ id: 'app.pwa.offline' }));
   });
 
   // Pop up a prompt on the page asking the user if they want to use the latest version

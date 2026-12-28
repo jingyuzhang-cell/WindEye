@@ -1,0 +1,2211 @@
+{
+  "徐工": [
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司",
+        "name": null,
+        "title": null,
+        "deg": 446
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359706",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司下属子公司",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359707",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "融资租赁",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359708",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "按揭",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359709",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "供应链金融",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359700",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工汉云技术股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359698",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州市人民政府国有资产监督管理委员会",
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359699",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械集团有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359681",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司建设机械分公司工会委员会",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359682",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司道路机械分公司工会委员会",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359683",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司混凝土机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359684",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司科技分公司工会委员会",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359685",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司高技术装备分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359686",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司科技分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359687",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司营销分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359688",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司建设机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359689",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司道路机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359690",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械股份有限公司出口机械制造分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359691",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司铲运机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359692",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司徐州筑路机械厂",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359693",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械股份有限公司深圳销售分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359694",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司江苏徐州工程机械研究院",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359695",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司路面机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359696",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司徐工研究院",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359697",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐州工程机械科技股份有限公司筑路机械分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363233",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363234",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363235",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363236",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363237",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363238",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363239",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363240",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363241",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363242",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363243",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363244",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363245",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363246",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363247",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363248",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363249",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363250",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363251",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363252",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363253",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363254",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363255",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363256",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363257",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:363258",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 50
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359714",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工施维英机械有限公司",
+        "name": null,
+        "title": null,
+        "deg": 5
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:15365",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中联重科股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:175242",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "上海浦东发展银行股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1487558",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中铁高新工业股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:208851",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "浙江东南网架股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 5
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359744",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工物资供应有限公司",
+        "name": null,
+        "title": null,
+        "deg": 3
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359702",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "上海海希工业通讯股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1501014",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "河南同心传动股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 3
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:501045",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE",
+          "SECURITY",
+          "PFUND"
+        ],
+        "company_nm": "徐州徐工高端装备制造产业发展基金合伙企业（有限合伙）",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:95905",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中国建设银行股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "TRUSTEE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359767",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工基础工程机械有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:180900",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "国银金融租赁股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359768",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工液压件有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1211364",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "德州联合石油科技股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359722",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "江苏徐工工程机械租赁有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:180900",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "国银金融租赁股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359700",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工汉云技术股份有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:327851",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "有棵树科技股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359718",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工履带底盘有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:598069",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "安徽拓山重工股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359756",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工随车起重机有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "徐工集团工程机械股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359702",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "上海海希工业通讯股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    }
+  ],
+  "恒大": [
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1819964",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "江西恒大高新技术股份有限公司",
+        "name": null,
+        "title": null,
+        "deg": 85
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:378772",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "北京信力筑正新能源技术股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:545696",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "四川省达州钢铁集团有限责任公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485101",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大绿能科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485102",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "南昌恒大优势创业投资中心(有限合伙)",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485103",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大智造科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485104",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "华夏威阿科技股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485105",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新投资管理有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485106",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "宜春市映山红隐形冠军私募股权投资基金(有限合伙)",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485107",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "福建省宁德恒茂节能科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485108",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485109",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "黑龙江恒大高新技术有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485110",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳市宝乐互动科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485111",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "长沙聚丰网络科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485112",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "南昌心客春之雨创业投资中心(有限合伙)",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485113",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "北京球冠科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485114",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "武汉飞游科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485115",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "恒大金属交易中心股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485116",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "共青城恒大壹期文化产业投资合伙企业(有限合伙)",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485117",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大金服科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1687757",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE",
+            "SECURITY",
+            "PFUND"
+          ],
+          "company_nm": "共青城恒大互联网产业投资中心(有限合伙)",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:90022",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY",
+            "PFUND"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:136803",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485100",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳市飞耀纸业有限公司",
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496774",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496775",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496776",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496777",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496778",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485098",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大声学技术工程有限公司",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485099",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大新能源科技有限公司",
+          "name": null,
+          "title": null,
+          "rel": "GUARANTEE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496772",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496773",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "CONTROLLER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:173938",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496779",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496780",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496781",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496782",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496783",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496784",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496785",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1496786",
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "WORK",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485095",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新技术股份有限公司云南分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485096",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新技术实业有限公司生产分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485097",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新技术实业有限公司工程技术分公司",
+          "name": null,
+          "title": null,
+          "rel": "BRANCH",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1491102",
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "ISSUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1480111",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "翠林矿泉水集团股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485121",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "鹤山市万古食品有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485122",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西山露矿泉水有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485123",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "濮阳市尚德劳务有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1485124",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大矿泉水有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 50
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:579881",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "中国恒大集团",
+        "name": null,
+        "title": null,
+        "deg": 4
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1962973",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "INVEST",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1584428",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳世联行集团股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1961564",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "CUSTOMER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1819964",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "江西恒大高新技术股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 4
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:688788",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "绍兴恒大染整有限公司",
+        "name": null,
+        "title": null,
+        "deg": 3
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1962093",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1962681",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1962931",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 3
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:392162",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "重庆恒大君鑫房地产开发有限公司",
+        "name": null,
+        "title": null,
+        "deg": 3
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:175291",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "交通银行股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:280262",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中国光大银行股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:175250",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "浙江亚厦装饰股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 3
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:392171",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产集团重庆有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:280262",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中国光大银行股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:175250",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "浙江亚厦装饰股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:389501",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "济南恒大金碧房地产开发有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1443310",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "积成电子股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1479062",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "山东钢铁股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:207686",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产集团盐城有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1699068",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳瑞和建筑装饰股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:367215",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳广田集团股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:181626",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大新能源汽车(天津)有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1961956",
+          "labels": [
+            "Entity"
+          ],
+          "company_nm": null,
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:378731",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中国软件与技术服务股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:366821",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "齐齐哈尔市恒大永兴房地产开发有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:689959",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳市建艺装饰集团股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1699068",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "深圳瑞和建筑装饰股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "JOINDER",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:327760",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "辽宁恒大重工有限公司",
+        "name": null,
+        "title": null,
+        "deg": 2
+      },
+      "neighbors": [
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:15365",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "中联重科股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        },
+        {
+          "nid": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:376934",
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "company_nm": "凯瑞德控股股份有限公司",
+          "name": null,
+          "title": null,
+          "rel": "SUE",
+          "rel_count": 1
+        }
+      ],
+      "neighbor_count": 2
+    }
+  ]
+}

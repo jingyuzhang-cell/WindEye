@@ -20,7 +20,7 @@ var LayoutSwitcher: React.FC<LayoutSwitcherProps> = function (_a) {
   var currentLayout = _a.currentLayout, onLayoutChange = _a.onLayoutChange, disabled = _a.disabled;
   return React.createElement(Select, {
     value: currentLayout,
-    onChange: onLayoutChange,
+    onChange: (value: unknown) => onLayoutChange(value as string),
     options: LAYOUT_OPTIONS,
     size: "small",
     style: { width: 150 },

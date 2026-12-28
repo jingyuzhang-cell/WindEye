@@ -1,0 +1,134 @@
+{
+  "sample_ids": [
+    {
+      "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1547290",
+      "labels": [
+        "PERSON",
+        "Entity",
+        "NODE"
+      ],
+      "props": [
+        "PERSON_NM",
+        "id",
+        "NODE_ID",
+        "PERSON_ID"
+      ]
+    },
+    {
+      "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:10164",
+      "labels": [
+        "Entity",
+        "NODE",
+        "SECURITY"
+      ],
+      "props": [
+        "id",
+        "SECURITY_CD",
+        "SECURITY_TYPE",
+        "NODE_ID",
+        "SECINNER_ID",
+        "SECURITY_NM"
+      ]
+    },
+    {
+      "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:10173",
+      "labels": [
+        "Entity",
+        "NODE",
+        "SECURITY"
+      ],
+      "props": [
+        "id",
+        "SECURITY_CD",
+        "SECURITY_TYPE",
+        "NODE_ID",
+        "SECINNER_ID",
+        "SECURITY_NM"
+      ]
+    }
+  ],
+  "generic_only_nodes": 5453,
+  "name_field_coverage": {
+    "COMPANY_NM": 0,
+    "PERSON_NM": 0,
+    "SECURITY_NM": 0,
+    "REGULATOR_NM": 0,
+    "name": 73,
+    "title": 0,
+    "text": 0,
+    "e_text": 0,
+    "factor_nm": 0,
+    "feature_nm": 0,
+    "canonical_name": 0,
+    "alias": 0,
+    "aliases": 0,
+    "label": 0,
+    "content": 0,
+    "definition": 0
+  },
+  "label_combos": [
+    {
+      "labels": [
+        "Entity"
+      ],
+      "count": 5453
+    }
+  ],
+  "examples_with_name_fields": [
+    {
+      "labels": [
+        "Entity"
+      ],
+      "props": [
+        "name",
+        "source",
+        "confidence",
+        "created_at"
+      ]
+    },
+    {
+      "labels": [
+        "Entity"
+      ],
+      "props": [
+        "name",
+        "source",
+        "confidence",
+        "created_at"
+      ]
+    },
+    {
+      "labels": [
+        "Entity"
+      ],
+      "props": [
+        "name",
+        "source",
+        "confidence",
+        "created_at"
+      ]
+    },
+    {
+      "labels": [
+        "Entity"
+      ],
+      "props": [
+        "name",
+        "source",
+        "confidence",
+        "created_at"
+      ]
+    },
+    {
+      "labels": [
+        "Entity"
+      ],
+      "props": [
+        "name",
+        "source",
+        "confidence",
+        "created_at"
+      ]
+    }
+  ]
+}

@@ -83,8 +83,13 @@ async def write_operation_log(
     error_message: str | None = None,
     duration_ms: int | None = None,
     trace_id: str | None = None,
-) -> SysOperationLog:
+) -> SysOperationLog | None:
     """Write an operation audit log entry."""
+    from config.settings import settings
+
+    if not settings.AUDIT_OPERATION_LOG_ENABLED or not settings.MYSQL_ENABLED:
+        return None
+
     log_entry = SysOperationLog(
         trace_id=trace_id,
         user_id=user_id,

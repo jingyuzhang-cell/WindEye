@@ -1,1 +1,1 @@
-"""WindEye online/offline report package."""
+"""资本市场风险协同监管与可信安全评测工具在线/离线报告包。"""

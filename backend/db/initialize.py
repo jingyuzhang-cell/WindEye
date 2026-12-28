@@ -1,4 +1,4 @@
-"""Interactive MySQL initializer for WindEye authentication and audit data.
+"""资本市场风险协同监管与可信安全评测工具认证与审计数据的交互式 MySQL 初始化器。
 
 Run from backend/:
     python -m db.initialize --database user
@@ -32,9 +32,7 @@ DATABASE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]+$")
 
 ROLE_DEFINITIONS = [
     ("admin", "管理员", "全部系统权限", 1),
-    ("analyst", "分析师", "图谱查询、分析、上传与导出", 2),
-    ("auditor", "审核员", "只读访问与审计日志查看", 3),
-    ("readonly", "只读用户", "图谱与报告只读访问", 4),
+    ("user", "普通用户", "全部系统权限，可使用所有功能", 2),
 ]
 
 CONFIG_DEFINITIONS = [
@@ -53,7 +51,7 @@ CONFIG_DEFINITIONS = [
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Initialize WindEye MySQL tables")
+    parser = argparse.ArgumentParser(description="初始化资本市场风险协同监管与可信安全评测工具 MySQL 数据表")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3306)
     parser.add_argument("--user", default="root")
@@ -221,7 +219,7 @@ async def initialize_data(
 async def main() -> None:
     args = parse_args()
     database_password = prompt_secret("MySQL 密码: ")
-    admin_password = prompt_secret("WindEye 管理员初始密码: ")
+    admin_password = prompt_secret("资本市场风险协同监管与可信安全评测工具管理员初始密码: ")
     confirm_password = prompt_secret("再次输入管理员初始密码: ")
     if admin_password != confirm_password:
         raise ValueError("两次输入的管理员密码不一致")
@@ -245,8 +243,8 @@ async def main() -> None:
         admin_password=admin_password,
     )
     print("")
-    print(f"WindEye MySQL 初始化完成：{args.host}:{args.port}/{args.database}")
-    print("已创建 8 张核心表、4 个角色、权限矩阵、系统配置和管理员账号。")
+    print(f"资本市场风险协同监管与可信安全评测工具 MySQL 初始化完成：{args.host}:{args.port}/{args.database}")
+    print("已创建 8 张核心表、2 个角色、权限矩阵、系统配置和管理员账号。")
 
 
 if __name__ == "__main__":

@@ -106,6 +106,19 @@ class VLMError(RuntimeError):
     """所有 VLM 调用失败的统一异常。"""
 
 
+# 视觉服务不可用的统一标记：模型/配置错误（404）、密钥/配额问题等
+# 上游捕获该异常后应降级（文本/OCR 兜底），而不是让 pipeline 整体失败。
+VISION_SERVICE_UNAVAILABLE = "VISION_SERVICE_UNAVAILABLE"
+
+
+class VisionServiceUnavailable(VLMError):
+    """视觉服务不可用（配置/模型/密钥错误），明确标记为可降级。"""
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(f"{VISION_SERVICE_UNAVAILABLE}: {detail}" if detail else VISION_SERVICE_UNAVAILABLE)
+        self.detail = detail
+
+
 # ---------------------------------------------------------------------------
 # JSON 响应解析
 # ---------------------------------------------------------------------------
@@ -164,7 +177,10 @@ def _call_chat_completions(cfg: VLMConfig, messages: list[dict]) -> str:
     `response_format_json`，避免同一会话后续每页都踩同一坑。
     """
     try:
-        from openai import OpenAI, BadRequestError
+        from openai import (
+            OpenAI, BadRequestError, NotFoundError,
+            AuthenticationError, PermissionDeniedError,
+        )
     except ImportError as e:
         raise VLMError(f"openai SDK 未安装: {e}")
 
@@ -184,6 +200,25 @@ def _call_chat_completions(cfg: VLMConfig, messages: list[dict]) -> str:
 
     try:
         resp = client.chat.completions.create(**kwargs)
+    except NotFoundError as e:
+        # 404 = base_url 与 model 不匹配（如 DashScope compatible-mode 下的模型名错误）
+        raise VisionServiceUnavailable(
+            f"视觉服务 404：base_url/model 配置不匹配 "
+            f"(provider={cfg.provider}, model={cfg.model}, base_url={cfg.base_url})，"
+            f"请检查 VLM_PROVIDER/VLM_BASE_URL/VLM_MODEL 与 API Key 对应的开通区域：{e}"
+        ) from e
+    except AuthenticationError as e:
+        # 401 = API Key 无效/未开通该服务
+        raise VisionServiceUnavailable(
+            f"视觉服务鉴权失败 (provider={cfg.provider})，"
+            f"请检查 API Key 是否有效并已开通视觉模型服务：{e}"
+        ) from e
+    except PermissionDeniedError as e:
+        # 403 = 无权限/欠费/模型未开通
+        raise VisionServiceUnavailable(
+            f"视觉服务无权限 (provider={cfg.provider}, model={cfg.model})，"
+            f"请检查账号配额与模型开通状态：{e}"
+        ) from e
     except BadRequestError as e:
         # 模型不支持 response_format=json_object → 剥掉再试一次并永久关闭
         msg = str(e)
@@ -212,6 +247,9 @@ def _is_retryable(e: Exception) -> bool:
     # 截断错误是确定性的，重试也是浪费——立即冒上去让用户提高 max_tokens
     if isinstance(e, VLMError) and "finish_reason=length" in str(e):
         return False
+    # 视觉服务不可用（配置/模型错误）：重试无意义，快速失败并让上游降级
+    if isinstance(e, VisionServiceUnavailable):
+        return False
     try:
         from openai import (
             APIConnectionError, APITimeoutError, RateLimitError,
@@ -235,6 +273,9 @@ def _call_with_retry(cfg: VLMConfig, messages: list[dict]) -> str:
     for attempt in range(cfg.max_retries):
         try:
             return _call_chat_completions(cfg, messages)
+        except VisionServiceUnavailable:
+            # 明确标记：不重试、不包装，让上游识别 VISION_SERVICE_UNAVAILABLE 并降级
+            raise
         except Exception as e:
             last_err = e
             if not _is_retryable(e):

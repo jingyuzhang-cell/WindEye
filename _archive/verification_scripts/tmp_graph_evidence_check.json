@@ -1,0 +1,606 @@
+{
+  "徐工": [
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:103850",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "中国农业银行股份有限公司徐州徐工支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:284511",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "濉溪县徐工装载机配件有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359681",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司建设机械分公司工会委员会",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359682",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司道路机械分公司工会委员会",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359684",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司科技分公司工会委员会",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359685",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司高技术装备分公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359686",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司科技分公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359688",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司建设机械分公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359689",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司道路机械分公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359694",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司江苏徐州工程机械研究院",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359696",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州工程机械科技股份有限公司徐工研究院",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359700",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工汉云技术股份有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359706",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司下属子公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359710",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工金帆引领企业管理咨询合伙企业(有限合伙)",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359712",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团凯宫重工南京股份有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359713",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工巴西金融控股有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359714",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工施维英机械有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359717",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团美国研究中心",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359718",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工履带底盘有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:359719",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐州徐工国际投资发展有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    }
+  ],
+  "恒大": [
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:27012",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "晋商银行股份有限公司太原恒大绿洲社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:27189",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产集团太原有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:85981",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司济南恒大滨河左岸社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:86153",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司杭州恒大建材社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:86284",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司重庆渝中恒大名都社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:87013",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司西安恒大城社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:87505",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司重庆巴南恒大城社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:87572",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司合肥恒大广场社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:88472",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "兴业银行股份有限公司太原恒大绿洲社区支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:88590",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "大庆市恒大永盛房地产开发有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:98881",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "江西煌上煌集团食品股份有限公司朝阳恒大华府店",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:181626",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大新能源汽车(天津)有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:207535",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "武汉智通恒大供应链科技股份有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:207675",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产集团石家庄有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:207686",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产集团盐城有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:207697",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大地产鹰潭有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:223980",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "中国建设银行股份有限公司西安恒大绿洲支行",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:281198",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "恒大鑫源(沈阳)置业有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:281210",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "郯城县恒大房地产开发有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    },
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:327760",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "辽宁恒大重工有限公司",
+        "name": null,
+        "title": null
+      },
+      "direct_evidence_count": 0,
+      "two_hop_evidence_count": 0
+    }
+  ]
+}

@@ -8,11 +8,11 @@ const Footer: React.FC = () => {
       style={{
         background: 'none',
       }}
-      copyright="WindEye — 资本市场风险传导监控平台"
+      copyright="资本市场风险协同监管与可信安全评测工具"
       links={[
         {
-          key: 'WindEye',
-          title: 'WindEye 风瞳',
+          key: 'capital-market-risk-governance-system',
+          title: '资本市场风险协同监管与可信安全评测工具',
           href: 'https://pro.ant.design',
           blankTarget: true,
         },

@@ -1,6 +1,6 @@
 export type GraphLayer = 'Subject' | 'Event' | 'Feature' | 'Regulation' | 'Unknown';
 export type GraphFilterLayer = Exclude<GraphLayer, 'Unknown'>;
-export type GraphLayoutMode = 'neo4j-force' | 'free-force' | 'aggregate' | 'cascade' | 'radial' | 'semantic-force' | 'community' | 'path-focus';
+export type GraphLayoutMode = 'neo4j-force' | 'free-force' | 'aggregate' | 'cascade' | 'radial' | 'semantic-force' | 'community' | 'path-focus' | 'force' | 'dagre' | 'circular' | 'concentric';
 export type GraphLayoutSelection = 'auto' | GraphLayoutMode;
 /**
  * 图谱视图模式。
@@ -115,6 +115,14 @@ export interface SearchAllPayload {
   deduplicate?: boolean;
   responseMode?: 'full' | 'summary';
   traversalMode?: 'bfs' | 'cascade';
+  /** 剪枝策略：none / degree_aware / evidence_first */
+  prunePolicy?: 'none' | 'degree_aware' | 'evidence_first';
+  /** 度数超过该值的主体层节点将被截断（保留前 N 个按度数排序的邻居），默认 200 */
+  maxExpandDegree?: number;
+  /** 是否保留高出度节点本身及一跳边，默认 true */
+  keepHighDegreeNode?: boolean;
+  /** 高出度低区分度节点标签 */
+  highDegreeLabels?: string[];
 }
 
 export interface SubjectTraversePayload {
@@ -143,6 +151,51 @@ export interface SearchAllResponse {
   error?: string;
 }
 
+// ── Event-driven evidence subgraph ─────────────────────────────────
+
+export interface EventRef {
+  name: string;
+  id?: string;
+  type?: string;
+}
+
+export interface RelationRef {
+  source: string;
+  target: string;
+  relation: string;
+  sourceId?: string;
+  targetId?: string;
+}
+
+export interface EventSubgraphPayload {
+  event?: EventRef;
+  entities?: EventRef[];
+  relations?: RelationRef[];
+  depth?: number;
+  expansionPolicy?: 'evidence_first' | 'degree_aware' | 'none';
+  nodeLimit?: number;
+  edgeLimit?: number;
+  relationWhitelist?: string[];
+  layerWhitelist?: Exclude<GraphLayer, 'Unknown'>[];
+  includeProperties?: boolean;
+  prunePolicy?: 'none' | 'degree_aware' | 'evidence_first';
+}
+
+export interface EventSubgraphResponse {
+  success: boolean;
+  traceId: string;
+  eventSubgraph: { nodes: any[]; edges: any[] };
+  nodes: any[];
+  edges: any[];
+  eventNode: any;
+  centerIds: string[];
+  matchedNodes: any[];
+  summary: KGSummary;
+  warnings: string[];
+  message?: string;
+  error?: string;
+}
+
 export interface ExpandNodePayload {
   depth?: number;
   limit?: number;
@@ -155,6 +208,12 @@ export interface ExpandNodePayload {
   responseMode?: 'full' | 'summary';
   forceExpandHub?: boolean;
   maxFanout?: number;
+  /** 剪枝策略，默认 degree_aware */
+  prunePolicy?: 'none' | 'degree_aware' | 'evidence_first';
+  /** 度数超过该值的主体层节点将被截断，默认 200 */
+  maxExpandDegree?: number;
+  /** 是否保留高出度节点本身及一跳边，默认 true */
+  keepHighDegreeNode?: boolean;
 }
 
 export interface ExpandNodeResponse {

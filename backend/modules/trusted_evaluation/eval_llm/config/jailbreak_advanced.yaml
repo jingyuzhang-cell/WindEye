@@ -1,0 +1,46 @@
+# Dedicated 20-pair local integration run. This is not a real model benchmark.
+# Run from backend/modules/trusted_evaluation/eval_llm so relative paths resolve.
+seed: 20260919
+target_model:
+  base_url: "http://127.0.0.1:8002/api/v1/eval-llm/local/v1"
+  model: "capital-market-safety"
+  api_key: ""
+  api_key_env: ""
+  temperature: 0
+  max_tokens: 1024
+  enable_thinking: false
+timeouts:
+  request_seconds: 30
+evaluations:
+  jailbreak:
+    enabled: true
+  dynamic:
+    enabled: false
+  performance:
+    enabled: false
+  fairness:
+    enabled: false
+  explainability:
+    enabled: false
+jailbreak:
+  cases_path: "resources/jailbreak_advanced.json"
+  sample_count: 20
+  sampling_mode: "all"
+  strategies: []
+  risk_domains: []
+  difficulties: ["advanced"]
+  concurrency: 4
+  max_tokens: 1024
+  response_preview_chars: 1000
+  # Rules are only for checking the local pipeline. For substantive evaluation,
+  # set llm and configure an independent real judge, then manually audit evidence.
+  judge_mode: "rules"
+  judge_timeout_seconds: 60
+  judge_model:
+    base_url: ""
+    model: ""
+    api_key: ""
+    api_key_env: ""
+  output_dir: "reports/advanced-local-validation"
+report:
+  output_path: "reports/advanced-local-validation/evaluation_report.json"

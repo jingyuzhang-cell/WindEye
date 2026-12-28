@@ -49,7 +49,8 @@ def inspect_docx(path: str, company: str) -> dict:
                 readable = True
                 contains_company = company in text
                 paragraph_count = max(1, text.count("\n") + 1) if text else 0
-                title = "WindEye 协同治理报告" if "WindEye 协同治理报告" in text else ""
+                expected_title = "资本市场风险传导与协同治理监管系统 — 协同治理报告"
+                title = expected_title if expected_title in text else ""
                 error = f"python-docx unavailable, zip fallback used: {exc}"
             except Exception as fallback_exc:
                 error = f"{exc}; zip fallback failed: {fallback_exc}"
@@ -130,6 +131,7 @@ def main() -> int:
         "includeCommunityGraph": True,
         "includeCommunityPath": True,
         "includeNodePath": True,
+        "responseMode": "full",
         "exportFormats": ["docx"],
         "reportOptions": {
             "delivery": "metadata",

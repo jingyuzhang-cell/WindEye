@@ -1,0 +1,10 @@
+{
+  "xugong": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=徐工&depth=2&layer=all&limit=500",
+    "error": "UnicodeEncodeError: 'ascii' codec can't encode characters in position 31-32: ordinal not in range(128)"
+  },
+  "hengda": {
+    "url": "http://127.0.0.1:8002/api/v1/graph/search-all?q=恒大&depth=2&layer=all&limit=500",
+    "error": "UnicodeEncodeError: 'ascii' codec can't encode characters in position 31-32: ordinal not in range(128)"
+  }
+}

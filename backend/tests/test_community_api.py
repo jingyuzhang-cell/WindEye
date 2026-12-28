@@ -5,7 +5,7 @@ import urllib.request
 API_URL = "http://127.0.0.1:8000/api/v1/governance/community-discovery"
 
 
-def test(method, max_hop=3, seed="鑫达投资管理有限公司", label="", response_mode="full", include_raw_subgraph=True, include_community_graph=True, auto_select_seeds=False):
+def run_acceptance(method, max_hop=3, seed="鑫达投资管理有限公司", label="", response_mode="full", include_raw_subgraph=True, include_community_graph=True, auto_select_seeds=False):
     request_body = {
         "seedNames": [seed],
         "seedIds": [],
@@ -104,26 +104,26 @@ if __name__ == "__main__":
 
     # 1. Standard tests with different hop counts
     print("--- Standard full response (auto, 3 hops) ---")
-    test("auto", max_hop=3, label="auto_h3")
+    run_acceptance("auto", max_hop=3, label="auto_h3")
     print()
 
     # 2. Test responseMode = "summary"
     print("--- Test responseMode = 'summary' ---")
-    res_summary = test("auto", max_hop=3, label="summary_mode", response_mode="summary")
+    res_summary = run_acceptance("auto", max_hop=3, label="summary_mode", response_mode="summary")
     if res_summary:
         print("Keys returned in summary mode:", sorted(res_summary.keys()))
     print()
 
     # 3. Test includeRawSubgraph = False
     print("--- Test includeRawSubgraph = False ---")
-    res_no_raw = test("auto", max_hop=3, label="no_raw_subgraph", include_raw_subgraph=False)
+    res_no_raw = run_acceptance("auto", max_hop=3, label="no_raw_subgraph", include_raw_subgraph=False)
     if res_no_raw:
         print("subgraph key value:", res_no_raw.get("subgraph"))
     print()
 
     # 4. Test includeCommunityGraph = False
     print("--- Test includeCommunityGraph = False ---")
-    res_no_cg = test("auto", max_hop=3, label="no_community_graph", include_community_graph=False)
+    res_no_cg = run_acceptance("auto", max_hop=3, label="no_community_graph", include_community_graph=False)
     if res_no_cg:
         print("communityGraph key value:", res_no_cg.get("communityGraph"))
         print("communityEdges key value:", res_no_cg.get("communityEdges"))
@@ -132,7 +132,7 @@ if __name__ == "__main__":
     # 5. Test Auto Select Seeds
     print("--- Test Auto Select Seeds ---")
     # Using an event seed or abstract company to trigger multi-hop candidate finding
-    res_auto = test("auto", max_hop=2, seed="徐工集团", label="auto_seeds", auto_select_seeds=True)
+    res_auto = run_acceptance("auto", max_hop=2, seed="徐工集团", label="auto_seeds", auto_select_seeds=True)
     if res_auto:
         print("Successfully tested auto-select seeds feature.")
     print()

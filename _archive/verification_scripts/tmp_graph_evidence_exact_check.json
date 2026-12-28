@@ -1,0 +1,84 @@
+{
+  "徐工集团工程机械股份有限公司": [
+    {
+      "center": {
+        "id": "4:a33932a8-3530-4bd7-bb14-ce721f494adf:1083761",
+        "labels": [
+          "COMPANY",
+          "Entity",
+          "NODE"
+        ],
+        "company_nm": "徐工集团工程机械股份有限公司",
+        "name": null,
+        "title": null
+      },
+      "neighbor_distinct_labels": [
+        {
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE"
+          ],
+          "cnt": 353
+        },
+        {
+          "labels": [
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "cnt": 59
+        },
+        {
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE",
+            "SECURITY",
+            "PFUND"
+          ],
+          "cnt": 4
+        },
+        {
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE",
+            "PFCOMPANY"
+          ],
+          "cnt": 1
+        },
+        {
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE",
+            "SECURITY"
+          ],
+          "cnt": 1
+        },
+        {
+          "labels": [
+            "COMPANY",
+            "Entity",
+            "NODE",
+            "SECURITY",
+            "PFUND",
+            "PFCOMPANY"
+          ],
+          "cnt": 1
+        },
+        {
+          "labels": [
+            "PERSON",
+            "Entity",
+            "NODE"
+          ],
+          "cnt": 27
+        }
+      ],
+      "direct_evidence_count": 0
+    }
+  ],
+  "恒大集团": []
+}

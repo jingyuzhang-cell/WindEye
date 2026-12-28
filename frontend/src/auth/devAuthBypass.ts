@@ -5,7 +5,7 @@ export const devAuthUser: API.CurrentUser = {
   userid: 'dev-admin',
   name: '开发管理员',
   access: 'admin',
-  department: 'WindEye Dev',
+  department: '资本市场风险协同监管与可信安全评测工具 Dev',
   roles: [
     {
       id: 1,

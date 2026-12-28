@@ -1,5 +1,5 @@
 import React from 'react'
-import { NODE_TYPE_COLORS, NODE_TYPE_LABELS, RELATION_LABELS, EDGE_COLORS, RISK_LEVEL_VISUAL } from './graphStyles'
+import { NODE_TYPE_COLORS, NODE_TYPE_LABELS, RELATION_LABELS, EDGE_COLORS } from './graphStyles'
 
 export interface LegendStats {
   totalNodes: number
@@ -11,22 +11,44 @@ export interface LegendStats {
 
 export interface LegendPanelProps {
   stats: LegendStats | null
-  visibleCategories: Set<string>
-  onToggle: (category: string) => void
+  /** 完整证据子图统计（类型 chips 使用），为空时回退到可见统计 */
+  fullStats?: LegendStats | null
+  /** 已加载图中的节点/边总数（非当前可见），用于「已加载 / 可见」区分 */
+  loadedNodes: number
+  loadedEdges: number
+  /** 当前筛选中的节点类型（[] = 全部）。与 GraphFilterBar 共享同一份状态。 */
+  selectedNodeTypes: string[]
+  selectedRelationTypes: string[]
+  onToggleNodeType: (type: string) => void
+  onToggleRelationType: (rel: string) => void
   onHighlight: (category: string | null) => void
+  /** 可见结果是否因性能上限被截断 */
+  truncated?: boolean
 }
 
 const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
 
 const LegendPanel: React.FC<LegendPanelProps> = ({
   stats,
-  visibleCategories,
-  onToggle,
+  fullStats,
+  loadedNodes,
+  loadedEdges,
+  selectedNodeTypes,
+  selectedRelationTypes,
+  onToggleNodeType,
+  onToggleRelationType,
   onHighlight,
+  truncated,
 }) => {
-  const isEdgeHidden = (rel: string) => !visibleCategories.has(rel)
+  const isNodeHidden = (type: string) =>
+    selectedNodeTypes.length > 0 && !selectedNodeTypes.includes(type)
+  const isEdgeHidden = (rel: string) =>
+    selectedRelationTypes.length > 0 && !selectedRelationTypes.includes(rel)
 
-  if (!stats) return null
+  if (!stats || stats.totalNodes === 0) return null
+
+  // 类型/关系 chips 展示完整证据子图统计；无 fullStats 时回退可见统计
+  const chipStats = fullStats && fullStats.totalNodes > 0 ? fullStats : stats
 
   const nodeCountTotal = stats.totalNodes || 0
   const edgeCountTotal =
@@ -36,22 +58,23 @@ const LegendPanel: React.FC<LegendPanelProps> = ({
     <div style={styles.root}>
       <div style={styles.row}>
         <div style={styles.labelGroup}>
-          <span style={styles.rowLabel}>节点</span>
-          <span style={styles.rowTotal}>({fmt(nodeCountTotal)})</span>
+          <span style={styles.rowLabel}>实体</span>
+          <span style={styles.rowTotal}>可见 {fmt(nodeCountTotal)} / 已加载 {fmt(loadedNodes)}</span>
         </div>
         <div style={styles.divider} />
         <div style={styles.chips}>
           {Object.keys(NODE_TYPE_LABELS).map((type) => {
-            const count = stats.nodeCounts[type] ?? 0
+            const count = chipStats.nodeCounts[type] ?? 0
             if (count === 0) return null
             const color = NODE_TYPE_COLORS[type] || '#8c8c8c'
-            const hidden = !visibleCategories.has(type)
+            const hidden = isNodeHidden(type)
             return (
               <div
                 key={type}
+                title={fullStats ? `完整证据子图数量：${fmt(count)}` : undefined}
                 onMouseEnter={() => onHighlight(type)}
                 onMouseLeave={() => onHighlight(null)}
-                onClick={() => onToggle(type)}
+                onClick={() => onToggleNodeType(type)}
                 style={{
                   ...styles.nodeChip,
                   background: hidden ? `${color}08` : `${color}12`,
@@ -71,15 +94,17 @@ const LegendPanel: React.FC<LegendPanelProps> = ({
         </div>
       </div>
 
+      <div style={{ height: 1, background: '#e2e8f0', margin: '10px 0' }} />
+
       {edgeCountTotal > 0 && (
-        <div style={{ ...styles.row, marginTop: 6 }}>
+        <div style={{ ...styles.row, marginTop: 12 }}>
           <div style={styles.labelGroup}>
             <span style={styles.rowLabel}>关系</span>
-            <span style={styles.rowTotal}>({fmt(edgeCountTotal)})</span>
+            <span style={styles.rowTotal}>可见 {fmt(edgeCountTotal)} / 已加载 {fmt(loadedEdges)}</span>
           </div>
           <div style={styles.divider} />
           <div style={styles.chips}>
-            {Object.entries(stats.edgeCounts).map(([rel, count]) => {
+            {Object.entries(chipStats.edgeCounts).map(([rel, count]) => {
               if (count === 0 || rel === 'UNKNOWN') return null
               const label = RELATION_LABELS[rel] || rel
               const color = EDGE_COLORS[rel] || '#8c8c8c'
@@ -87,9 +112,10 @@ const LegendPanel: React.FC<LegendPanelProps> = ({
               return (
                 <div
                   key={rel}
+                  title={fullStats ? `完整证据子图数量：${fmt(count)}` : undefined}
                   onMouseEnter={() => onHighlight(rel)}
                   onMouseLeave={() => onHighlight(null)}
-                  onClick={() => onToggle(rel)}
+                  onClick={() => onToggleRelationType(rel)}
                   style={{
                     ...styles.edgeChip,
                     background: hidden ? `${color}08` : `${color}12`,
@@ -110,38 +136,9 @@ const LegendPanel: React.FC<LegendPanelProps> = ({
         </div>
       )}
 
-      {/* Risk level row */}
-      {stats.riskLevelCounts && Object.keys(stats.riskLevelCounts).length > 0 && (
-        <div style={{ ...styles.row, marginTop: 6 }}>
-          <div style={styles.labelGroup}>
-            <span style={styles.rowLabel}>风险</span>
-          </div>
-          <div style={styles.divider} />
-          <div style={styles.chips}>
-            {Object.entries(stats.riskLevelCounts).map(([level, count]) => {
-              const rv = RISK_LEVEL_VISUAL[level]
-              if (!rv) return null
-              return (
-                <div
-                  key={level}
-                  style={{
-                    ...styles.nodeChip,
-                    background: `${rv.border}12`,
-                    border: `1px solid ${rv.border}30`,
-                    color: rv.border,
-                    cursor: 'default',
-                  }}
-                >
-                  <span
-                    style={{ ...styles.chipDot, background: rv.border }}
-                  />
-                  <span style={styles.chipText}>
-                    {rv.label} {fmt(count)}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
+      {truncated && (
+        <div style={styles.truncateHint}>
+          可见节点/边超出上限，已按优先级截断，仅展示部分
         </div>
       )}
 
@@ -161,6 +158,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: '#ffffff',
     borderBottom: '1px solid #f1f5f9',
     flexShrink: 0,
+    width: '100%',
   },
   row: {
     display: 'flex',
@@ -171,7 +169,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'baseline',
     gap: 4,
-    minWidth: 64,
+    minWidth: 150,
     flexShrink: 0,
   },
   rowLabel: {
@@ -195,8 +193,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     gap: 6,
-    overflowX: 'auto',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     flex: 1,
     paddingBottom: 2,
   },
@@ -231,6 +228,12 @@ const styles: Record<string, React.CSSProperties> = {
   chipText: {
     fontSize: 12,
     fontWeight: 600,
+  },
+  truncateHint: {
+    fontSize: 11,
+    color: '#d46b08',
+    fontWeight: 600,
+    marginTop: 6,
   },
 }
 

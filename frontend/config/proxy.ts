@@ -16,6 +16,13 @@ export default {
     '/api/': {
       target: apiTarget,
       changeOrigin: true,
+      // SSE streaming: ensure proxy doesn't buffer event streams.
+      // http-proxy-middleware pipes response by default, but some
+      // configurations may buffer.  We keep it minimal — no response
+      // interceptors that could trigger buffering.
+      headers: {
+        Connection: 'keep-alive',
+      },
     },
     '/health': {
       target: apiTarget,

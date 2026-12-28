@@ -18,9 +18,11 @@ import {
   Drawer,
   Empty,
   List,
+  Modal,
   Space,
   Spin,
   Steps,
+  Table,
   Tag,
   Typography,
   App,
@@ -30,7 +32,8 @@ import {
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { RiskReport, RiskStage, CommunityResult, EntityCommunityMap, ReportHistoryItem, Subgraph, ResolvedEntity, RiskScores, GovernancePlan } from '../types/api';
-import { NODE_TYPE_COLORS, NODE_TYPE_LABELS } from './graphStyles'
+import { NODE_TYPE_COLORS, NODE_TYPE_LABELS, getNodeDisplayName, resolveNodeTypeKey, resolveNodeNameField, truncateNodeName } from './graphStyles'
+import CommunitySizeBarChart from './charts/CommunitySizeBarChart'
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -55,6 +58,25 @@ const URGENCY_TAGS: Record<string, { color: string; label: string }> = {
 };
 
 const COMMUNITY_PALETTE = ['#2563eb', '#7c3aed', '#16a34a', '#ea580c', '#dc2626', '#0891b2'];
+
+/** 导入黑名单确认弹窗·行数据 */
+interface BlacklistConfirmRow {
+  key: string;
+  id?: string;
+  name: string;
+  type: string;
+  level?: string;
+  score?: number;
+  description?: string;
+  removed: boolean;
+}
+
+/** 风险等级 → 确认弹窗标签（与导入黑名单 high→3 / medium→2 / low→1 口径一致） */
+const BLACKLIST_LEVEL_META: Record<string, { color: string; label: string }> = {
+  high: { color: 'red', label: '高风险' },
+  medium: { color: 'orange', label: '中风险' },
+  low: { color: 'green', label: '低风险' },
+};
 
 const STAGE_LABELS: Record<string, string> = {
   planning: '任务规划',
@@ -148,38 +170,17 @@ function inferClientEntityType(name: string): string {
   return 'COMPANY'
 }
 
-function getNodeDisplayName(node: any): string {
-  const props = node?.properties || {};
-  return String(
-    node?.name
-    || node?.label
-    || props.name
-    || props.title
-    || props.COMPANY_NM
-    || props.PERSON_NM
-    || props.SECURITY_NM
-    || node?.id
-    || ''
-  );
-}
-
 function getNodeDisplayType(node: any): string {
-  return String(node?.type || node?.label || node?.labels?.[0] || node?.properties?.type || inferClientEntityType(getNodeDisplayName(node)));
-}
-
-function resolveNodeVisual(entityType: string): { fill: string; stroke: string } {
-  const t = (entityType || '').toUpperCase();
-  if (t === 'COMPANY' || t === 'SUBJECT') return { fill: '#BAE7FF', stroke: '#1677ff' };
-  if (t === 'PERSON') return { fill: '#D3ADF7', stroke: '#722ed1' };
-  if (t === 'EVENT') return { fill: '#FFA39E', stroke: '#cf1322' };
-  if (t === 'SUB_EVENT') return { fill: '#FFCCC7', stroke: '#cf1322' };
-  if (t === 'TIME') return { fill: '#D9D9D9', stroke: '#595959' };
-  if (t === 'RISKFEATURE') return { fill: '#B7EB8F', stroke: '#389e0d' };
-  if (t === 'RISKFACTOR') return { fill: '#95DE64', stroke: '#389e0d' };
-  if (t === 'ACTION') return { fill: '#D9D9D9', stroke: '#595959' };
-  if (t === 'REGULATION') return { fill: '#FFE58F', stroke: '#d48806' };
-  if (t === 'LAW') return { fill: '#FFD666', stroke: '#d48806' };
-  return { fill: '#F5F5F5', stroke: '#8c8c8c' };
+  const raw = String(node?.type || node?.label || node?.labels?.[0] || node?.properties?.type || '');
+  // Map through NODE_TYPE_LABELS if available, otherwise infer from name
+  const mapped = NODE_TYPE_LABELS[raw] || '';
+  if (mapped && !/^(NODE|Entity|Subject|Event|Feature|Regulation)$/i.test(raw)) {
+    return mapped;
+  }
+  // Fallback: infer type from node name
+  const name = getNodeDisplayName(node);
+  const inferred = inferClientEntityType(name);
+  return NODE_TYPE_LABELS[inferred] || mapped || inferred;
 }
 
 function getGraphCounts(graph: any): { nodes: number; edges: number } {
@@ -227,9 +228,12 @@ interface RiskReportPanelProps {
   riskScores?: RiskScores | null;
   governancePlan?: GovernancePlan | null;
   complianceScores?: Record<string, number> | null;
+  queryVersion?: number;
+  /** 协同监管：风险主体区块附加「计算并导入黑名单」按钮（返回导入数量） */
+  onAddEntitiesToBlacklist?: (entities: Array<{ id?: string; name: string; type: string }>) => Promise<number>;
 }
 
-const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
+const RiskReportPanel: React.FC<RiskReportPanelProps> = React.memo(({
   report,
   stages,
   community,
@@ -243,29 +247,29 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
   currentSubgraph,
   resolvedEntities,
   governancePlan: governancePlanProp,
+  queryVersion,
+  onAddEntitiesToBlacklist,
 }) => {
   const { message } = App.useApp();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyReports, setHistoryReports] = useState<ReportHistoryItem[]>([]);
   const [showAllPaths, setShowAllPaths] = useState(false);
-  const [communityNodePositions, setCommunityNodePositions] = useState<Record<string, { x: number; y: number }>>({});
-  const [draggingCommunityNodeId, setDraggingCommunityNodeId] = useState<string | null>(null);
-  const [hoveredCommunityNodeId, setHoveredCommunityNodeId] = useState<string | null>(null);
-  const [communityViewport, setCommunityViewport] = useState({ x: 0, y: 0, scale: 1 });
-  const [communityPanStart, setCommunityPanStart] = useState<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    viewX: number;
-    viewY: number;
-  } | null>(null);
   const [highlightSection, setHighlightSection] = useState<string | null>(null);
+  const [addingToBlacklist, setAddingToBlacklist] = useState(false);
+  const [blacklistConfirmOpen, setBlacklistConfirmOpen] = useState(false);
+  const [blacklistRows, setBlacklistRows] = useState<BlacklistConfirmRow[]>([]);
   const finalReportRef = useRef<HTMLDivElement>(null);
 
   const reportId = report?.report_id || generateReportId(report?.generated_at);
 
   const governancePlan = governancePlanProp || (report as any)?.governance_plan as GovernancePlan | null;
+
+  useEffect(() => {
+    if (queryVersion === undefined) return
+    setShowAllPaths(false)
+    setHighlightSection(null)
+  }, [queryVersion])
 
   const { highCount, mediumCount, lowCount, sortedEntities } = useMemo(() => {
     if (!report) {
@@ -345,7 +349,7 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
 
   const handleExportMD = () => {
     if (!report?.markdown_report) return;
-    const header = `# WindEye 协同治理报告\n\n**报告编号**: ${reportId}\n**生成时间**: ${formatTimestamp(report.generated_at)}\n**查询**: ${queryText || report.query_summary || '-'}\n\n---\n\n`;
+    const header = `# 资本市场风险协同监管与可信安全评测工具 — 协同治理报告\n\n**报告编号**: ${reportId}\n**生成时间**: ${formatTimestamp(report.generated_at)}\n**查询**: ${queryText || report.query_summary || '-'}\n\n---\n\n`;
     const blob = new Blob([header + report.markdown_report], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -453,9 +457,18 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
   const riskSubjects = useMemo(() => {
     const seen = new Set<string>();
     const subjects: { id: string; name: string; type: string; source: string }[] = [];
-    const add = (name?: string, type?: string, id?: string, source = '识别') => {
-      const cleanName = String(name || '').trim();
+    const add = (raw: any, fallbackName: string, type?: string, id?: string, source = '识别') => {
+      // 没有任何真实名称字段的节点（仅业务 id / 内部 elementId）在报告中隐藏
+      let cleanName = '';
+      if (raw && typeof raw === 'object') {
+        if (!resolveNodeNameField(raw)) return;
+        cleanName = getNodeDisplayName(raw);
+      } else {
+        cleanName = String(raw || fallbackName || '').trim();
+      }
       if (!cleanName || seen.has(cleanName)) return;
+      // 兜底名称（类型中文名 + 业务 id 短码 / 未命名实体）也不展示
+      if (/^[\u4e00-\u9fa5]+·e_\d+$/.test(cleanName) || cleanName === '未命名实体') return;
       seen.add(cleanName);
       subjects.push({
         id: id || cleanName,
@@ -466,23 +479,116 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
     };
 
     (resolvedEntities || []).forEach((entity: any) => {
-      add(entity.name || entity.raw || entity.canonical_name, entity.type || entity.label, entity.kg_node_id || entity.id, '实体对齐');
+      add(entity, '', entity.type || entity.label || resolveNodeTypeKey(entity), entity.kg_node_id || entity.id, '实体对齐');
     });
-    topEntities.forEach((entity: any) => add(entity.name, entity.type, entity.id, '图谱统计'));
-    sortedEntities.forEach(([name]) => add(name, inferClientEntityType(name), name, '风险涉及'));
+    topEntities.forEach((entity: any) => add(entity, '', entity.type || resolveNodeTypeKey(entity), entity.id, '图谱统计'));
+    sortedEntities.forEach(([name]) => add(name, '', inferClientEntityType(name), name, '风险涉及'));
     (currentSubgraph?.nodes || []).forEach((node: any) => {
-      add(node.name || node.properties?.name || node.id, node.type || node.label || node.labels?.[0], node.id, '子图');
+      add(node, '', node.type || resolveNodeTypeKey(node), node.id, '子图');
     });
 
     return subjects.slice(0, 12);
   }, [resolvedEntities, topEntities, sortedEntities, currentSubgraph]);
 
+  /** 从风险路径聚合主体风险信息（与导入黑名单口径一致，供确认弹窗展示） */
+  const riskInfoByName = useMemo(() => {
+    const map = new Map<string, { level: string; score: number; description: string }>();
+    const levelRank: Record<string, number> = { high: 3, medium: 2, low: 1 };
+    for (const p of Array.isArray((report as any)?.risk_paths) ? (report as any).risk_paths : []) {
+      const lvl = String(p?.risk_level || p?.riskLevel || 'medium').toLowerCase();
+      const score = Number(p?.confidence ?? p?.score ?? 0) || 0;
+      const description = String(p?.path_description || p?.pathDescription || '');
+      for (const e of Array.isArray(p?.affected_entities) ? p.affected_entities : []) {
+        const name = String(
+          typeof e === 'string' ? e : e?.name || e?.entity_name || e?.subject_name || '',
+        ).trim();
+        if (!name) continue;
+        const prev = map.get(name);
+        if (!prev) {
+          map.set(name, { level: lvl, score, description });
+          continue;
+        }
+        if ((levelRank[lvl] ?? 0) > (levelRank[prev.level] ?? 0)) {
+          prev.level = lvl;
+          prev.description = description || prev.description;
+        }
+        if (score > prev.score) prev.score = score;
+      }
+    }
+    return map;
+  }, [report]);
+
+  const matchRiskInfo = useCallback(
+    (name: string) => {
+      let info = riskInfoByName.get(name);
+      if (!info) {
+        for (const [k, v] of riskInfoByName.entries()) {
+          if (name.includes(k) || k.includes(name)) {
+            info = v;
+            break;
+          }
+        }
+      }
+      return info;
+    },
+    [riskInfoByName],
+  );
+
+  /** 打开导入黑名单确认弹窗（默认全部保留，可逐行剔除） */
+  const openBlacklistConfirm = () => {
+    setBlacklistRows(
+      riskSubjects.map((s) => {
+        const info = matchRiskInfo(s.name);
+        return {
+          key: s.id || s.name,
+          id: s.id,
+          name: s.name,
+          type: s.type,
+          level: info?.level,
+          score: info?.score,
+          description: info?.description,
+          removed: false,
+        };
+      }),
+    );
+    setBlacklistConfirmOpen(true);
+  };
+
+  const toggleBlacklistRemove = (key: string) => {
+    setBlacklistRows((prev) =>
+      prev.map((r) => (r.key === key ? { ...r, removed: !r.removed } : r)),
+    );
+  };
+
+  const handleBlacklistConfirm = async () => {
+    const kept = blacklistRows.filter((r) => !r.removed);
+    if (kept.length === 0) {
+      message.warning('请至少保留一个主体再导入');
+      return;
+    }
+    setAddingToBlacklist(true);
+    try {
+      const count = await onAddEntitiesToBlacklist!(
+        kept.map((r) => ({ id: r.id, name: r.name, type: r.type })),
+      );
+      message.success(count > 0 ? `已计算风险并导入黑名单（${count} 个主体）` : '未找到可导入的主体');
+      setBlacklistConfirmOpen(false);
+    } catch (err: any) {
+      message.error(`导入黑名单失败：${err?.message || err}`);
+    } finally {
+      setAddingToBlacklist(false);
+    }
+  };
+
   const seedFlowNodes = useMemo(() => {
-    const normalized = (Array.isArray(seedNodes) ? seedNodes : []).map((node: any) => ({
-      id: String(node.id || node.kg_node_id || getNodeDisplayName(node)),
-      name: getNodeDisplayName(node),
-      type: getNodeDisplayType(node),
-    })).filter((node: any) => node.name);
+    const normalized = (Array.isArray(seedNodes) ? seedNodes : [])
+      .filter((node: any) => resolveNodeNameField(node))
+      .map((node: any) => ({
+        id: String(node.id || node.kg_node_id || getNodeDisplayName(node)),
+        name: getNodeDisplayName(node),
+        type: getNodeDisplayType(node),
+      }))
+      .filter((node: any) => node.name);
     if (normalized.length > 0) return normalized;
     return riskSubjects;
   }, [seedNodes, riskSubjects]);
@@ -508,368 +614,106 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
     return map;
   }, [mergedEntityCommunityMap, communities]);
 
-  const communityPreviewGraph = useMemo(() => {
+  // ── Chart data: communities for bar chart and cards ──
+  const communityChartData = useMemo(() => {
+    // Build node-id→labels lookup from subgraph to infer dominant layer
     const graphNodes = connectedCommunitySubgraph?.nodes || communitySubgraph?.nodes || currentSubgraph?.nodes || [];
+    const nodeLabels = new Map<string, string[]>();
+    for (const node of graphNodes) {
+      const nid = String(node.id ?? node.name ?? "");
+      if (!nid) continue;
+      const labels = Array.isArray(node.labels)
+        ? node.labels
+        : Array.isArray(node.label)
+          ? node.label
+          : node.type
+            ? [node.type]
+            : [];
+      nodeLabels.set(nid, labels.map(String));
+    }
+
+    // Infer label distribution and dominant layer from community members when API data is absent
+    return (Array.isArray(communities) ? communities : []).map((comm: any) => {
+      const cid = Number(comm.communityId ?? comm.community_id ?? comm.id ?? 0);
+      const size = Number(comm.size ?? comm.members?.length ?? 0);
+
+      let dominantLayer = String(comm.dominantLayer ?? comm.dominant_layer ?? "-");
+      let labelDistribution = (comm.labelDistribution ?? comm.label_distribution ?? {}) as Record<string, number>;
+
+      // If no label distribution from API, build it from subgraph node metadata
+      if (Object.keys(labelDistribution).length === 0) {
+        const dist: Record<string, number> = {};
+        const memberNodeIds = comm.memberIds ?? comm.member_ids ?? [];
+        const members = comm.members ?? [];
+        for (const id of memberNodeIds) {
+          const labels = nodeLabels.get(String(id)) ?? ["Unknown"];
+          for (const label of labels) dist[label] = (dist[label] || 0) + 1;
+        }
+        if (Object.keys(dist).length === 0) {
+          for (const member of members) {
+            const labels = Array.isArray(member.labels) ? member.labels : member.type ? [member.type] : ["Unknown"];
+            for (const label of labels) dist[String(label)] = (dist[String(label)] || 0) + 1;
+          }
+        }
+        labelDistribution = dist;
+        if (dominantLayer === "-") {
+          dominantLayer = Object.entries(dist).sort((a, b) => b[1] - a[1])[0]?.[0] || "-";
+        }
+      }
+
+      return {
+        communityId: cid,
+        size,
+        dominantLayer,
+        labelDistribution,
+      };
+    });
+  }, [communities, connectedCommunitySubgraph, communitySubgraph, currentSubgraph]);
+
+  // ── Derive community edges from subgraph & entity-community map ──
+  const derivedCommunityEdges = useMemo(() => {
     const graphEdges = connectedCommunitySubgraph?.edges || communitySubgraph?.edges || currentSubgraph?.edges || [];
-    const maxPreviewNodes = Math.max(72, Math.min(120, communities.length * 16));
-    const normalizedNodes: any[] = graphNodes.map((node: any, index: number) => {
-      const id = String(node.id || getNodeDisplayName(node) || index);
-      const name = getNodeDisplayName(node) || id;
-      return {
-        id,
-        name,
-        type: getNodeDisplayType(node),
-        communityId: communityIdByNode.get(id) ?? communityIdByNode.get(name),
-        isSeed: seedFlowNodes.some((seed) => seed.id === id || seed.name === name),
-        degree: 0,
-        radius: 2.1,
-        x: 50,
-        y: 50,
-      };
-    });
+    if (!graphEdges.length || !communityIdByNode.size) return [];
 
-    const rawGroups = new Map<string, any[]>();
-    normalizedNodes.forEach((node: any) => {
-      const key = node.communityId !== undefined ? String(node.communityId) : 'unknown';
-      rawGroups.set(key, [...(rawGroups.get(key) || []), node]);
-    });
-    communities.forEach((comm: any) => {
-      const cid = String(comm.community_id ?? comm.id ?? 0);
-      const existingGroup = rawGroups.get(cid) || [];
-      if (existingGroup.length === 0) {
-        const members = comm.members || comm.top_entities || [];
-        const representativeMembers = members.length > 0
-          ? members.slice(0, 8)
-          : [{ id: `community-${cid}`, name: `群体 #${cid}`, type: 'Community' }];
-        rawGroups.set(cid, representativeMembers.map((member: any, index: number) => {
-          const name = String(member?.name || member || `群体 #${cid}`);
-          return {
-            id: String(member?.id || `community-${cid}-member-${index}`),
-            name,
-            type: member?.type || 'Entity',
-            communityId: Number(cid),
-            isSeed: false,
-            degree: 0,
-            radius: 1.8,
-            x: 50,
-            y: 50,
-          };
-        }));
-      }
-    });
+    const edgeCounts = new Map<string, {
+      sourceCommunity: number;
+      targetCommunity: number;
+      relationCount: number;
+      relations: Set<string>;
+    }>();
 
-    const groupOrder = Array.from(rawGroups.entries()).sort((a, b) => {
-      if (a[0] === 'unknown') return 1;
-      if (b[0] === 'unknown') return -1;
-      return Number(a[0]) - Number(b[0]);
-    });
-    const selectedById = new Map<string, any>();
-    const perGroupFloor = Math.max(4, Math.floor(maxPreviewNodes / Math.max(groupOrder.length, 1)));
-    groupOrder.forEach(([, group]) => {
-      const sorted = [...group].sort((a: any, b: any) => {
-        if (a.isSeed && !b.isSeed) return -1;
-        if (!a.isSeed && b.isSeed) return 1;
-        return a.name.localeCompare(b.name, 'zh-Hans-CN');
-      });
-      sorted.slice(0, perGroupFloor).forEach((node: any) => selectedById.set(node.id, node));
-    });
-    let roundRobinIndex = 0;
-    while (selectedById.size < maxPreviewNodes) {
-      let added = false;
-      for (const [, group] of groupOrder) {
-        const node = group[roundRobinIndex + perGroupFloor];
-        if (node && !selectedById.has(node.id)) {
-          selectedById.set(node.id, node);
-          added = true;
-          if (selectedById.size >= maxPreviewNodes) break;
-        }
-      }
-      if (!added) break;
-      roundRobinIndex += 1;
-    }
+    for (const edge of graphEdges) {
+      const src = String(getEdgeEndpoint(edge, "source"));
+      const tgt = String(getEdgeEndpoint(edge, "target"));
+      const srcCid = communityIdByNode.get(src);
+      const tgtCid = communityIdByNode.get(tgt);
+      if (srcCid == null || tgtCid == null || srcCid === tgtCid) continue;
 
-    const nodes: any[] = Array.from(selectedById.values());
-    const nodeById = new Map<string, any>(nodes.map((node: any) => [node.id, node]));
-    const nodeByName = new Map<string, any>(nodes.map((node: any) => [node.name, node]));
-    const edges: any[] = graphEdges
-      .map((edge: any) => {
-        const sourceKey = getEdgeEndpoint(edge, 'source');
-        const targetKey = getEdgeEndpoint(edge, 'target');
-        const source = nodeById.get(sourceKey) || nodeByName.get(sourceKey);
-        const target = nodeById.get(targetKey) || nodeByName.get(targetKey);
-        if (!source || !target || source.id === target.id) return null;
-        return {
-          id: edge.id || `${source.id}-${target.id}`,
-          source,
-          target,
-          relation: edge.relation || edge.type || edge.label || '',
-        };
-      })
-      .filter(Boolean)
-      .slice(0, 120);
-
-    edges.forEach((edge: any) => {
-      edge.source.degree = (edge.source.degree || 0) + 1;
-      edge.target.degree = (edge.target.degree || 0) + 1;
-    });
-    nodes.forEach((node: any) => {
-      node.radius = node.isSeed
-        ? Math.min(3.8, 2.5 + Math.sqrt(node.degree || 1) * 0.35)
-        : Math.min(2.55, 1.35 + Math.sqrt(node.degree || 1) * 0.24);
-    });
-
-    const grouped = new Map<string, any[]>();
-    nodes.forEach((node: any) => {
-      const key = node.communityId !== undefined ? String(node.communityId) : 'unknown';
-      grouped.set(key, [...(grouped.get(key) || []), node]);
-    });
-    const groups = Array.from(grouped.entries()).sort((a, b) => {
-      if (a[0] === 'unknown') return 1;
-      if (b[0] === 'unknown') return -1;
-      return b[1].length - a[1].length;
-    });
-    const groupRadii = groups.map(([key, group]) => {
-      if (groups.length === 1) return 24.0;
-      if (key === 'unknown') return 8.0;
-      // Dynamic radius based on member count, ensuring large groups get wider radii
-      return Math.max(9.0, Math.min(26.0, Math.sqrt(group.length) * 3.8));
-    });
-
-    const centers = groups.map(([key, group], i) => {
-      if (groups.length === 1) return { x: 50, y: 50 };
-      if (key === 'unknown') return { x: 50, y: 88 };
-
-      const angle = (i * 2 * Math.PI) / Math.max(1, groups.length - (groups.some(([k]) => k === 'unknown') ? 1 : 0));
-      return {
-        x: 50 + Math.cos(angle) * 28,
-        y: 45 + Math.sin(angle) * 24,
-      };
-    });
-
-    // Run 60 iterations of relaxation (force-directed placement of community centers)
-    if (groups.length > 1) {
-      for (let iter = 0; iter < 60; iter++) {
-        for (let i = 0; i < groups.length; i++) {
-          const c_i = centers[i];
-          const r_i = groupRadii[i];
-          let fx = 0;
-          let fy = 0;
-
-          // Repulsion from other communities
-          for (let j = 0; j < groups.length; j++) {
-            if (i === j) continue;
-            const c_j = centers[j];
-            const r_j = groupRadii[j];
-
-            const dx = c_i.x - c_j.x;
-            const dy = c_i.y - c_j.y;
-            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-            // Radii sum + safety margin to prevent crowding
-            const minDist = r_i + r_j + 7.5;
-
-            if (dist < minDist) {
-              const force = (minDist - dist) / dist;
-              fx += dx * force * 0.45;
-              fy += dy * force * 0.45;
-            }
-          }
-
-          // Gravity towards center (50, 46) to keep communities nicely contained
-          fx += (50 - c_i.x) * 0.08;
-          fy += (46 - c_i.y) * 0.08;
-
-          c_i.x += fx;
-          c_i.y += fy;
-
-          // Constraints to keep groups within visible SVG bounds
-          const margin = r_i + 3.0;
-          c_i.x = Math.max(margin, Math.min(100 - margin, c_i.x));
-          c_i.y = Math.max(margin + 5.0, Math.min(100 - margin - 5.0, c_i.y));
-        }
-      }
-    }
-
-    groups.forEach(([key, group], groupIndex) => {
-      const center = centers[groupIndex];
-      const r_i = groupRadii[groupIndex];
-      const sortedGroup = [...group].sort((a: any, b: any) => {
-        if (a.isSeed && !b.isSeed) return -1;
-        if (!a.isSeed && b.isSeed) return 1;
-        return (b.degree || 0) - (a.degree || 0);
-      });
-      const anchor = sortedGroup[0];
-      const orbitNodes = sortedGroup.slice(1);
-      if (anchor) {
-        anchor.x = center.x;
-        anchor.y = center.y;
-      }
-
-      const orbitRadiusX = r_i * 0.72;
-      const orbitRadiusY = r_i * 0.62;
-
-      if (orbitNodes.length <= 10) {
-        // Single ring layout for smaller groups
-        orbitNodes.forEach((node: any, index: number) => {
-          const angle = (Math.PI * 2 * index) / Math.max(1, orbitNodes.length) - Math.PI / 2;
-          node.x = Math.max(4, Math.min(96, center.x + Math.cos(angle) * orbitRadiusX));
-          node.y = Math.max(4, Math.min(96, center.y + Math.sin(angle) * orbitRadiusY));
-        });
+      const key = srcCid < tgtCid ? `${srcCid}-${tgtCid}` : `${tgtCid}-${srcCid}`;
+      const existing = edgeCounts.get(key);
+      const rel = String(edge.relation || edge.type || edge.label || "");
+      if (existing) {
+        existing.relationCount += 1;
+        if (rel) existing.relations.add(rel);
       } else {
-        // Multi-ring (concentric) layout for larger groups to prevent overlapping/clumping
-        const innerCount = Math.floor(orbitNodes.length * 0.35);
-        const outerCount = orbitNodes.length - innerCount;
-
-        orbitNodes.forEach((node: any, index: number) => {
-          if (index < innerCount) {
-            const angle = (Math.PI * 2 * index) / Math.max(1, innerCount) - Math.PI / 2;
-            node.x = Math.max(4, Math.min(96, center.x + Math.cos(angle) * orbitRadiusX * 0.48));
-            node.y = Math.max(4, Math.min(96, center.y + Math.sin(angle) * orbitRadiusY * 0.48));
-          } else {
-            const outerIndex = index - innerCount;
-            const angle = (Math.PI * 2 * outerIndex) / Math.max(1, outerCount) - Math.PI / 2;
-            node.x = Math.max(4, Math.min(96, center.x + Math.cos(angle) * orbitRadiusX));
-            node.y = Math.max(4, Math.min(96, center.y + Math.sin(angle) * orbitRadiusY));
-          }
+        edgeCounts.set(key, {
+          sourceCommunity: srcCid < tgtCid ? srcCid : tgtCid,
+          targetCommunity: srcCid < tgtCid ? tgtCid : srcCid,
+          relationCount: 1,
+          relations: new Set([rel]),
         });
       }
-    });
-
-    nodes.forEach((node: any) => {
-      const moved = communityNodePositions[node.id];
-      if (moved) {
-        node.x = moved.x;
-        node.y = moved.y;
-      }
-    });
-
-    const groupHulls = groups.map(([key, group], index) => {
-      const xs = group.map((node: any) => node.x);
-      const ys = group.map((node: any) => node.y);
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
-      return {
-        key,
-        nodes: group,
-        index,
-        cx: (minX + maxX) / 2,
-        cy: (minY + maxY) / 2,
-        rx: Math.max(8, (maxX - minX) / 2 + 4.5),
-        ry: Math.max(7, (maxY - minY) / 2 + 4),
-      };
-    });
-
-    return { nodes, edges, groups, groupHulls };
-  }, [connectedCommunitySubgraph, communitySubgraph, currentSubgraph, communityIdByNode, seedFlowNodes, communityNodePositions]);
-
-  const getCommunitySvgPoint = useCallback((event: React.PointerEvent<SVGElement>) => {
-    const svg = event.currentTarget instanceof SVGSVGElement
-      ? event.currentTarget
-      : event.currentTarget.ownerSVGElement;
-    if (!svg) return { x: 50, y: 50 };
-    const point = svg.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return { x: 50, y: 50 };
-    const raw = point.matrixTransform(matrix.inverse());
-    return {
-      x: Math.max(4, Math.min(96, (raw.x - communityViewport.x) / communityViewport.scale)),
-      y: Math.max(8, Math.min(92, (raw.y - communityViewport.y) / communityViewport.scale)),
-    };
-  }, [communityViewport]);
-
-  const getCommunityRawPoint = useCallback((event: React.PointerEvent<SVGElement>) => {
-    const svg = event.currentTarget instanceof SVGSVGElement
-      ? event.currentTarget
-      : event.currentTarget.ownerSVGElement;
-    if (!svg) return { x: 50, y: 50 };
-    const point = svg.createSVGPoint();
-    point.x = event.clientX;
-    point.y = event.clientY;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return { x: 50, y: 50 };
-    const raw = point.matrixTransform(matrix.inverse());
-    return { x: raw.x, y: raw.y };
-  }, []);
-
-  const resetCommunityViewport = useCallback(() => {
-    setCommunityViewport({ x: 0, y: 0, scale: 1 });
-    setCommunityPanStart(null);
-  }, []);
-
-  const handleCommunityNodePointerDown = useCallback((event: React.PointerEvent<SVGGElement>, nodeId: string) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    setDraggingCommunityNodeId(nodeId);
-    const point = getCommunitySvgPoint(event);
-    setCommunityNodePositions((prev) => ({ ...prev, [nodeId]: point }));
-  }, [getCommunitySvgPoint]);
-
-  const handleCommunityCanvasPointerDown = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const point = getCommunityRawPoint(event);
-    setCommunityPanStart({
-      pointerId: event.pointerId,
-      startX: point.x,
-      startY: point.y,
-      viewX: communityViewport.x,
-      viewY: communityViewport.y,
-    });
-  }, [communityViewport, getCommunityRawPoint]);
-
-  const handleCommunityGraphPointerMove = useCallback((event: React.PointerEvent<SVGSVGElement>) => {
-    if (draggingCommunityNodeId) {
-      const point = getCommunitySvgPoint(event);
-      setCommunityNodePositions((prev) => ({ ...prev, [draggingCommunityNodeId]: point }));
-      return;
     }
-    if (communityPanStart) {
-      const point = getCommunityRawPoint(event);
-      setCommunityViewport((prev) => ({
-        ...prev,
-        x: Math.max(-80, Math.min(80, communityPanStart.viewX + point.x - communityPanStart.startX)),
-        y: Math.max(-80, Math.min(80, communityPanStart.viewY + point.y - communityPanStart.startY)),
-      }));
-    }
-  }, [communityPanStart, draggingCommunityNodeId, getCommunityRawPoint, getCommunitySvgPoint]);
 
-  const stopCommunityGraphDrag = useCallback(() => {
-    setDraggingCommunityNodeId(null);
-    setCommunityPanStart(null);
-  }, []);
-
-  const handleCommunityWheel = useCallback((event: React.WheelEvent<SVGSVGElement>) => {
-    event.preventDefault();
-    const nextScale = Math.max(0.75, Math.min(2.4, communityViewport.scale + (event.deltaY > 0 ? -0.12 : 0.12)));
-    setCommunityViewport((prev) => ({
-      ...prev,
-      scale: nextScale,
-      x: Math.max(-80, Math.min(80, prev.x * (nextScale / prev.scale))),
-      y: Math.max(-80, Math.min(80, prev.y * (nextScale / prev.scale))),
+    return Array.from(edgeCounts.values()).map((e) => ({
+      sourceCommunity: e.sourceCommunity,
+      targetCommunity: e.targetCommunity,
+      relationCount: e.relationCount,
+      riskLevel: e.relationCount > 5 ? "high" : e.relationCount > 2 ? "medium" : "low",
+      mainRelations: Array.from(e.relations).slice(0, 5),
     }));
-  }, [communityViewport.scale]);
+  }, [connectedCommunitySubgraph, communitySubgraph, currentSubgraph, communityIdByNode]);
 
-  const flowKeys = Array.isArray(seededCommunityData.visualization?.flow)
-    ? seededCommunityData.visualization.flow
-    : ['seed_nodes', 'subgraph', 'connected_subgraph', 'communities'];
-  const flowLabelMap: Record<string, string> = {
-    seed_nodes: '种子节点',
-    n_hop_network: 'N 跳子图',
-    subgraph: 'N 跳子图',
-    connected_subgraph: '最大连通子图',
-    communities: '群体结果',
-  };
-  const flowCards = [
-    { key: 'seed_nodes', title: flowLabelMap[flowKeys[0]] || '种子节点', value: seedFlowNodes.length, desc: '风险主体输入' },
-    { key: 'subgraph', title: flowLabelMap[flowKeys[1]] || 'N 跳子图', value: subgraphCounts.nodes, desc: `${subgraphCounts.edges} 条关系` },
-    { key: 'connected_subgraph', title: flowLabelMap[flowKeys[2]] || '最大连通子图', value: connectedSubgraphCounts.nodes, desc: `${connectedSubgraphCounts.edges} 条关系` },
-    { key: 'communities', title: flowLabelMap[flowKeys[3]] || '群体结果', value: communities.length, desc: '社区划分' },
-  ];
   const compactSeedNames = seedFlowNodes.slice(0, 3).map((node) => node.name);
   const visibleCommunities = communities;
 
@@ -966,55 +810,6 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
       `}</style>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* ── Loading path module progress ── */}
-        {isLoading && !report && (
-          <Card
-            size="small"
-            className="no-print"
-            style={{ borderRadius: 8, borderColor: '#dbeafe', background: '#ffffff' }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-              <div>
-                <Text strong style={{ fontSize: 14, color: '#0f172a' }}>协同治理模块调用进度</Text>
-                <div style={{ marginTop: 2 }}>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {latestStageText}
-                  </Text>
-                </div>
-              </div>
-              <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                {Math.min(activeGovernancePhase + 1, GOVERNANCE_PHASES.length)} / {GOVERNANCE_PHASES.length}
-              </Tag>
-            </div>
-            <Progress
-              percent={governanceProgressPercent}
-              showInfo={false}
-              strokeColor="#2855D1"
-              trailColor="#e2e8f0"
-              size="small"
-              style={{ marginBottom: 12 }}
-            />
-            <Steps
-              size="small"
-              current={activeGovernancePhase}
-              status={error ? 'error' : 'process'}
-              items={GOVERNANCE_PHASES.map((phase, index) => ({
-                title: phase.title,
-                description: (
-                  <div style={{ minHeight: 42 }}>
-                    <div style={{ color: index === activeGovernancePhase ? '#2855D1' : '#64748b', fontSize: 12, lineHeight: 1.4 }}>
-                      {phase.modules}
-                    </div>
-                    <div style={{ color: '#94a3b8', fontSize: 11, lineHeight: 1.4 }}>
-                      {phase.description}
-                    </div>
-                  </div>
-                ),
-              }))}
-            />
-          </Card>
-        )}
-
         {/* ── Error state ── */}
         {error && !report && (
           <Card style={{ borderRadius: 8 }}>
@@ -1156,6 +951,18 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                     <Tag style={{ marginLeft: 8, fontSize: 10 }}>{riskSubjects.length || totalEntities} 个主体</Tag>
                   </span>
                 }
+                extra={
+                  onAddEntitiesToBlacklist && riskSubjects.length > 0 ? (
+                    <Button
+                      type="primary"
+                      size="small"
+                      loading={addingToBlacklist}
+                      onClick={openBlacklistConfirm}
+                    >
+                      计算风险并导入黑名单
+                    </Button>
+                  ) : undefined
+                }
               >
                 {riskSubjects.length > 0 ? (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1183,7 +990,7 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                           }}
                           title={onAddToContext ? '加入对话上下文' : undefined}
                         >
-                          {entity.name}
+                          {truncateNodeName(entity.name)}
                           <span style={{ color: '#94a3b8', marginLeft: 6, fontSize: 10 }}>{label}</span>
                         </Tag>
                       );
@@ -1216,29 +1023,6 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                 }
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ overflowX: 'auto', paddingBottom: 2 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(132px, 1fr))', gap: 8, minWidth: 560 }}>
-                      {flowCards.map((item, index) => (
-                        <div
-                          key={item.title}
-                          style={{
-                            height: 72,
-                            padding: '10px 12px',
-                            borderRadius: 8,
-                            border: '1px solid #e2e8f0',
-                            background: index === 3 ? '#f5f3ff' : '#f8fafc',
-                          }}
-                        >
-                          <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>{item.title}</Text>
-                          <Text strong style={{ fontSize: 22, color: index === 3 ? '#722ed1' : '#0f172a', lineHeight: '28px' }}>
-                            {item.value}
-                          </Text>
-                          <Text type="secondary" style={{ fontSize: 10, display: 'block' }}>{item.desc}</Text>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
                   <div
                     style={{
                       display: 'flex',
@@ -1263,283 +1047,39 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                         </Text>
                       )}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      {visibleCommunities.map((comm: any) => {
-                        const cid = Number(comm.community_id ?? comm.id ?? 0);
-                        const color = COMMUNITY_PALETTE[cid % COMMUNITY_PALETTE.length];
-                        const members = comm.members || comm.top_entities || [];
-                        const density = typeof comm.density === 'number' ? ` / 密度 ${comm.density.toFixed(2)}` : '';
-                        return (
-                          <span key={cid} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#475569' }}>
-                            <span style={{ width: 9, height: 9, borderRadius: '50%', background: color, boxShadow: `0 0 0 3px ${color}18` }} />
-                            群体 #{cid} · {comm.size || members.length} 成员{density}
-                          </span>
-                        );
-                      })}
-                    </div>
                   </div>
-
-                  <div
-                    style={{
-                      minHeight: 520,
+                  {/* ── Community Size Bar Chart ── */}
+                  {communityChartData.length > 0 && (
+                    <div style={{
                       borderRadius: 8,
-                      border: '1px solid #e2e8f0',
-                      background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
-                      padding: 14,
-                      position: 'relative',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <div>
-                        <Text strong style={{ fontSize: 14, display: 'block' }}>群体发现子图</Text>
-                        <Text type="secondary" style={{ fontSize: 10 }}>
-                          {connectedSubgraphCounts.nodes || subgraphCounts.nodes} 节点 / {connectedSubgraphCounts.edges || subgraphCounts.edges} 关系
-                          {communityPreviewGraph.nodes.length < (connectedSubgraphCounts.nodes || subgraphCounts.nodes) && ` · 当前展示 ${communityPreviewGraph.groups.length} 个群体的 ${communityPreviewGraph.nodes.length} 个代表节点`}
-                        </Text>
-                      </div>
-                      <Space size={6}>
-                        {communityAlgorithm && <Tag style={{ fontSize: 10, margin: 0 }}>算法: {communityAlgorithm}</Tag>}
-                        {(Object.keys(communityNodePositions).length > 0
-                          || communityViewport.x !== 0
-                          || communityViewport.y !== 0
-                          || communityViewport.scale !== 1) && (
-                          <Button
-                            size="small"
-                            type="text"
-                            icon={<ReloadOutlined />}
-                            onClick={() => {
-                              setCommunityNodePositions({});
-                              setDraggingCommunityNodeId(null);
-                              resetCommunityViewport();
-                            }}
-                            style={{ fontSize: 11, height: 24, padding: '0 6px' }}
-                          >
-                            重置布局
-                          </Button>
-                        )}
-                      </Space>
-                    </div>
-                    <div style={{ position: 'relative', height: 440, borderRadius: 8, background: '#ffffff', border: '1px solid #dbeafe', overflow: 'hidden' }}>
-                      {communityPreviewGraph.nodes.length > 0 ? (
-                        <svg
-                          viewBox="0 0 100 100"
-                          preserveAspectRatio="xMidYMid meet"
-                          onPointerDown={handleCommunityCanvasPointerDown}
-                          onPointerMove={handleCommunityGraphPointerMove}
-                          onPointerUp={stopCommunityGraphDrag}
-                          onPointerLeave={stopCommunityGraphDrag}
-                          onWheel={handleCommunityWheel}
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            display: 'block',
-                            cursor: draggingCommunityNodeId || communityPanStart ? 'grabbing' : 'grab',
-                            touchAction: 'none',
-                          }}
-                        >
-                          <defs>
-                            <filter id="communityNodeShadow" x="-50%" y="-50%" width="200%" height="200%">
-                              <feDropShadow dx="0" dy="1.5" stdDeviation="1.8" floodColor="#1d4ed8" floodOpacity="0.22" />
-                            </filter>
-                            <marker
-                              id="communityArrow"
-                              viewBox="0 0 10 10"
-                              refX="8.5"
-                              refY="5"
-                              markerWidth="4"
-                              markerHeight="4"
-                              orient="auto-start-reverse"
-                            >
-                              <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb" opacity="0.72" />
-                            </marker>
-                          </defs>
-                          <g transform={`translate(${communityViewport.x} ${communityViewport.y}) scale(${communityViewport.scale})`}>
-                          {communityPreviewGraph.groupHulls.map((hull: any) => {
-                            if (hull.key === 'unknown' || !hull.nodes.length) return null;
-                            const groupKey = hull.key;
-                            const color = COMMUNITY_PALETTE[Number(groupKey) % COMMUNITY_PALETTE.length];
-                            return (
-                              <g key={groupKey}>
-                                <ellipse
-                                  cx={hull.cx}
-                                  cy={hull.cy}
-                                  rx={hull.rx}
-                                  ry={hull.ry}
-                                  fill={`${color}0f`}
-                                  stroke={`${color}45`}
-                                  strokeWidth="0.7"
-                                  strokeDasharray="2.2 1.6"
-                                  vectorEffect="non-scaling-stroke"
-                                />
-                                <text
-                                  x={hull.cx - hull.rx + 2}
-                                  y={Math.max(6, hull.cy - hull.ry + 4)}
-                                  fontSize="2.4"
-                                  fill={color}
-                                  fontWeight="700"
-                                >
-                                  群体 #{groupKey}
-                                </text>
-                              </g>
-                            );
-                          })}
-                          {communityPreviewGraph.edges.map((edge: any, index: number) => {
-                            const dx = edge.target.x - edge.source.x;
-                            const dy = edge.target.y - edge.source.y;
-                            const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-                            const sx = edge.source.x + (dx / len) * (edge.source.radius + 0.6);
-                            const sy = edge.source.y + (dy / len) * (edge.source.radius + 0.6);
-                            const tx = edge.target.x - (dx / len) * (edge.target.radius + 1.0);
-                            const ty = edge.target.y - (dy / len) * (edge.target.radius + 1.0);
-                            const label = String(edge.relation || '').slice(0, 8);
-                            const showEdgeLabel = Boolean(label)
-                              && (hoveredCommunityNodeId === edge.source.id || hoveredCommunityNodeId === edge.target.id);
-                            return (
-                              <g key={`${edge.id}-${index}`}>
-                                <line
-                                  x1={sx}
-                                  y1={sy}
-                                  x2={tx}
-                                  y2={ty}
-                                  stroke="#2563eb"
-                                  strokeWidth={edge.source.isSeed || edge.target.isSeed ? 0.82 : 0.58}
-                                  strokeOpacity="0.58"
-                                  markerEnd="url(#communityArrow)"
-                                  vectorEffect="non-scaling-stroke"
-                                >
-                                  <title>{edge.relation || '关系'}</title>
-                                </line>
-                                {showEdgeLabel && (
-                                  <g style={{ pointerEvents: 'none' }}>
-                                    <rect
-                                      x={(sx + tx) / 2 - Math.max(5, label.length * 1.35)}
-                                      y={(sy + ty) / 2 - 2.6}
-                                      width={Math.max(10, label.length * 2.7)}
-                                      height="5.2"
-                                      rx="1.5"
-                                      fill="#ffffff"
-                                      fillOpacity="0.9"
-                                    />
-                                    <text
-                                      x={(sx + tx) / 2}
-                                      y={(sy + ty) / 2 + 1.1}
-                                      textAnchor="middle"
-                                      fontSize="2.35"
-                                      fill="#1e3a8a"
-                                      fontWeight="700"
-                                    >
-                                      {label}
-                                    </text>
-                                  </g>
-                                )}
-                              </g>
-                            );
-                          })}
-                          {communityPreviewGraph.nodes.map((node: any, index: number) => {
-                            const visual = resolveNodeVisual(node.type);
-                            const nodeFill = visual.fill;
-                            const strokeColor = node.isSeed ? '#2855D1' : visual.stroke;
-                            const strokeWidth = node.isSeed ? 1.6 : 1.0;
-                            const color = node.communityId !== undefined
-                              ? COMMUNITY_PALETTE[node.communityId % COMMUNITY_PALETTE.length]
-                              : visual.stroke;
-                            const isActiveNode = hoveredCommunityNodeId === node.id || draggingCommunityNodeId === node.id;
-                            const showLabel = isActiveNode;
-                            const fullLabel = node.name.length > 18 ? `${node.name.slice(0, 17)}...` : node.name;
-                            const label = fullLabel;
-                            const labelWidth = Math.max(20, Math.min(54, label.length * 3.0 + 7));
-                            const labelX = Math.min(96 - labelWidth, Math.max(4, node.x - labelWidth / 2));
-                            const labelY = Math.max(6, Math.min(93, node.y + node.radius + 2.5));
-                            return (
-                              <g
-                                key={`${node.id}-${index}`}
-                                onPointerDown={(event) => handleCommunityNodePointerDown(event, node.id)}
-                                onPointerUp={stopCommunityGraphDrag}
-                                onPointerEnter={() => setHoveredCommunityNodeId(node.id)}
-                                onPointerLeave={() => setHoveredCommunityNodeId((current) => current === node.id ? null : current)}
-                                style={{ cursor: draggingCommunityNodeId === node.id ? 'grabbing' : 'grab' }}
-                              >
-                                <title>{`${node.name}${node.communityId !== undefined ? ` / 群体 #${node.communityId}` : ''}`}</title>
-                                {node.isSeed && (
-                                  <>
-                                    <circle
-                                      cx={node.x}
-                                      cy={node.y}
-                                      r={node.radius + 1.4}
-                                      fill="none"
-                                      stroke="rgba(40, 85, 209, 0.28)"
-                                      strokeWidth="2.0"
-                                      vectorEffect="non-scaling-stroke"
-                                    />
-                                    <circle
-                                      cx={node.x}
-                                      cy={node.y}
-                                      r={node.radius + 0.7}
-                                      fill="none"
-                                      stroke="rgba(40, 85, 209, 0.48)"
-                                      strokeWidth="1.0"
-                                      vectorEffect="non-scaling-stroke"
-                                    />
-                                  </>
-                                )}
-                                <circle
-                                  cx={node.x}
-                                  cy={node.y}
-                                  r={node.radius}
-                                  fill={nodeFill}
-                                  stroke={strokeColor}
-                                  strokeWidth={strokeWidth}
-                                  filter="url(#communityNodeShadow)"
-                                  vectorEffect="non-scaling-stroke"
-                                />
-                                {showLabel && (
-                                  <g style={{ pointerEvents: 'none' }}>
-                                    <rect
-                                      x={labelX}
-                                      y={labelY}
-                                      width={labelWidth}
-                                      height="7.2"
-                                      rx="1.8"
-                                      fill="#ffffff"
-                                      fillOpacity="0.94"
-                                      stroke={`${visual.stroke}55`}
-                                      strokeWidth="0.45"
-                                      vectorEffect="non-scaling-stroke"
-                                    />
-                                    <text
-                                      x={labelX + labelWidth / 2}
-                                      y={labelY + 4.9}
-                                      textAnchor="middle"
-                                      fontSize="2.65"
-                                      fill="#0f172a"
-                                      fontWeight={node.isSeed ? '700' : '600'}
-                                    >
-                                      {label}
-                                    </text>
-                                  </g>
-                                )}
-                              </g>
-                            );
-                          })}
-                          </g>
-                        </svg>
-                      ) : (
-                        <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <Text type="secondary" style={{ fontSize: 12 }}>等待子图数据</Text>
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, alignItems: 'center' }}>
-                      {seedFlowNodes.length > 0 && (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#475569' }}>
-                          <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#2563eb', border: '2px solid #f59e0b' }} />
-                          种子节点
-                        </span>
-                      )}
-                      <Text type="secondary" style={{ fontSize: 11 }}>
-                        拖拽空白处移动画布，滚轮缩放；节点名称默认收起，悬浮显示完整名称。
+                      border: "1px solid #e2e8f0",
+                      background: "#fff",
+                      padding: "12px 8px 8px",
+                      marginBottom: 8,
+                    }}>
+                      <Text strong style={{ fontSize: 13, display: "block", marginBottom: 4, paddingLeft: 4 }}>
+                        群体规模分布
                       </Text>
+                      <CommunitySizeBarChart
+                        communities={communityChartData}
+                        height={220}
+                      />
+                    </div>
+                  )}
+
+                  {/* ── Community Analysis Charts ── */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+
+                    {/* Info footer */}
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                      {connectedSubgraphCounts.nodes > 0 && (
+                        <Text type="secondary" style={{ fontSize: 11 }}>
+                          子图规模: {connectedSubgraphCounts.nodes || subgraphCounts.nodes} 节点 / {connectedSubgraphCounts.edges || subgraphCounts.edges} 关系
+                          {communityAlgorithm && (
+                            <Tag style={{ fontSize: 10, marginLeft: 6 }}>算法: {communityAlgorithm}</Tag>
+                          )}
+                        </Text>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1642,7 +1182,7 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                                           }}
                                           onClick={() => onJumpToGraph?.(entity, entity, etype)}
                                         >
-                                          {entity.length > 14 ? entity.slice(0, 12) + '...' : entity}
+                                          {truncateNodeName(entity, 20)}
                                         </Tag>
                                       </Tooltip>
                                     </React.Fragment>
@@ -1717,14 +1257,8 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
                 }
                 extra={
                   <Space size={4} className="no-print">
-                    <Tooltip title="导出 Markdown">
-                      <Button size="small" icon={<FileMarkdownOutlined />} onClick={handleExportMD} />
-                    </Tooltip>
                     <Tooltip title="导出 Word">
                       <Button size="small" icon={<FileWordOutlined />} onClick={handleExportWord} />
-                    </Tooltip>
-                    <Tooltip title="导出 PDF">
-                      <Button size="small" icon={<FilePdfOutlined />} onClick={handleExportPDF} />
                     </Tooltip>
                   </Space>
                 }
@@ -1888,8 +1422,100 @@ const RiskReportPanel: React.FC<RiskReportPanelProps> = ({
           />
         )}
       </Drawer>
+
+      {/* ═══ 导入黑名单确认弹窗（可剔除主体） ═══ */}
+      <Modal
+        title="导入黑名单确认"
+        open={blacklistConfirmOpen}
+        onCancel={() => setBlacklistConfirmOpen(false)}
+        onOk={handleBlacklistConfirm}
+        okText={`确认导入（${blacklistRows.filter((r) => !r.removed).length} 个）`}
+        cancelText="取消"
+        okButtonProps={{
+          loading: addingToBlacklist,
+          disabled: blacklistRows.filter((r) => !r.removed).length === 0,
+        }}
+        width={780}
+        destroyOnHidden
+        className="no-print"
+      >
+        <div style={{ marginBottom: 12 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            将按风险路径计算等级与影响值后写入监管黑名单（相同主体自动合并更新）。共
+            {blacklistRows.length} 个主体，已剔除 {blacklistRows.filter((r) => r.removed).length}{' '}
+            个，将导入 {blacklistRows.filter((r) => !r.removed).length} 个；可逐行剔除不需要的主体。
+          </Text>
+        </div>
+        <Table<BlacklistConfirmRow>
+          rowKey="key"
+          size="small"
+          pagination={false}
+          scroll={{ y: 320 }}
+          dataSource={blacklistRows}
+          columns={[
+            {
+              title: '主体',
+              dataIndex: 'name',
+              width: 230,
+              render: (v: string, row) => (
+                <Text delete={row.removed} type={row.removed ? 'secondary' : undefined}>
+                  {v}
+                </Text>
+              ),
+            },
+            {
+              title: '类型',
+              dataIndex: 'type',
+              width: 80,
+              render: (v: string) => (NODE_TYPE_LABELS as Record<string, string>)[v] || v || '-',
+            },
+            {
+              title: '风险等级',
+              dataIndex: 'level',
+              width: 100,
+              render: (v?: string) => {
+                const meta = v ? BLACKLIST_LEVEL_META[v] : undefined;
+                return meta ? (
+                  <Tag color={meta.color}>{meta.label}</Tag>
+                ) : (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    未匹配路径
+                  </Text>
+                );
+              },
+            },
+            {
+              title: '影响值',
+              dataIndex: 'score',
+              width: 90,
+              render: (v?: number) => (v == null ? '-' : `${(v * 100).toFixed(1)}%`),
+            },
+            {
+              title: '依据（路径描述）',
+              dataIndex: 'description',
+              ellipsis: true,
+              render: (v?: string) => v || '-',
+            },
+            {
+              title: '操作',
+              key: 'action',
+              width: 76,
+              render: (_: unknown, row) => (
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0 }}
+                  onClick={() => toggleBlacklistRemove(row.key)}
+                >
+                  {row.removed ? '恢复' : '剔除'}
+                </Button>
+              ),
+            },
+          ]}
+        />
+      </Modal>
     </div>
   );
-};
+});
 
 export default RiskReportPanel;

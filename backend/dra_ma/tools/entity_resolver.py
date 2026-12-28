@@ -48,6 +48,7 @@ class EntityCandidate:
     confidence: float = 0.0
     reason: str = ""
     properties: dict[str, Any] = field(default_factory=dict)
+    degree: int = 0
 
 
 class EntityResolver:
@@ -96,7 +97,7 @@ class EntityResolver:
         if not raw:
             return []
 
-        rows = await self._candidate_rows(raw, limit=max(limit * 4, 20))
+        rows = await self._candidate_rows(raw)
         scored: list[EntityCandidate] = []
         seen: set[str] = set()
 
@@ -109,7 +110,16 @@ class EntityResolver:
             seen.add(candidate.kg_node_id)
             scored.append(candidate)
 
-        scored.sort(key=lambda item: (item.match_score, item.confidence), reverse=True)
+        scored.sort(
+            key=lambda item: (
+                (item.match_score or 0) * 0.35
+                + (item.confidence or 0) * 0.10
+                + min((item.degree or 0) / 10 * 0.05, 0.5),
+                item.degree,
+                item.match_score,
+            ),
+            reverse=True,
+        )
         return scored[: max(1, limit)]
 
     async def save_alias(
@@ -413,7 +423,7 @@ class EntityResolver:
     def _normalize_alias(value: str) -> str:
         return re.sub(r"\s+", "", str(value or "").strip().lower())
 
-    async def _candidate_rows(self, raw: str, limit: int = 40) -> list[dict]:
+    async def _candidate_rows(self, raw: str) -> list[dict]:
         escaped = raw.replace("'", "\\'")
         normalized = self._normalize_alias(raw).replace("'", "\\'")
         keywords = self._candidate_keywords(raw)
@@ -445,7 +455,8 @@ class EntityResolver:
                  OR n.COMPANY_NM = a.canonical_name
                  OR n.PERSON_NM = a.canonical_name
                  OR n.title = a.canonical_name)
-        RETURN n, labels(n) AS labels, elementId(n) AS elem_id LIMIT {int(limit)}
+        RETURN n, labels(n) AS labels, elementId(n) AS elem_id, COUNT {{ (n)--() }} AS degree
+        ORDER BY degree DESC
         """
         try:
             return db_client.execute_read(cypher)
@@ -464,6 +475,7 @@ class EntityResolver:
         labels = row.get("labels", []) or []
         name = cls._extract_name(props)
         node_id = str(row.get("elem_id") or props.get("id") or props.get("element_id") or "")
+        degree = int(row.get("degree", 0) or 0)
         if not name or not node_id:
             return None
 
@@ -495,6 +507,22 @@ class EntityResolver:
             score += 0.10
         if preferred_type and entity_type.upper() == preferred_type.upper():
             score += 0.08
+        # Penalize long subsidiary names: main entities are usually shorter
+        if name and raw and len(raw) > 0:
+            name_len_ratio = len(raw) / max(len(name), 1)
+            if name_len_ratio < 0.6:
+                score -= 0.12
+            elif name_len_ratio < 0.4:
+                score -= 0.20
+        # Reduce score for names with typical subsidiary / sub-entity suffixes
+        _SUBSIDIARY_SUFFIXES = (
+            "分公司", "子公司", "工会委员会", "分公司工会委员会",
+            "营业部", "支行", "分理处", "储蓄所", "办事处",
+        )
+        for suffix in _SUBSIDIARY_SUFFIXES:
+            if name.endswith(suffix) and not raw.endswith(suffix):
+                score -= 0.10
+                break
         score = max(0.0, min(1.0, score))
 
         reason = "名称包含或前缀相近" if containment_score or prefix_score else "字符相似"
@@ -517,6 +545,7 @@ class EntityResolver:
             confidence=round(score * 0.9, 4),
             reason=reason,
             properties=summary_props,
+            degree=degree,
         )
 
     @staticmethod

@@ -165,11 +165,15 @@ class Neo4jClient:
     def serialize_node(node: Any) -> dict[str, Any]:
         """Convert a Neo4j Node object to a frontend-ready dict.
 
-        Returns: {"id": element_id, "labels": [...], "properties": {...}}
+        Returns: {"id": element_id, "labels": [...], "type": primary_label, "properties": {...}}
         """
+        labels = list(node.labels)
+        # Infer primary type from the most specific label (last one, or first non-generic)
+        type_label = labels[-1] if labels else ""
         return {
             "id": node.element_id,
-            "labels": list(node.labels),
+            "labels": labels,
+            "type": type_label,
             "properties": Neo4jClient.serialize_props(dict(node)),
         }
 

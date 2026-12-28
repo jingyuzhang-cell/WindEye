@@ -1,0 +1,87 @@
+{
+  "domain": "Listed_Company_Risk_Event",
+  "models": {
+    "generator": "deepseek-v4-flash",
+    "augmentor": "deepseek-v4-flash",
+    "critic": "qwen-plus"
+  },
+  "concurrency": {
+    "max_concurrent_requests": 12
+  },
+  "generation": {
+    "role": "输出硬性要求：只输出最终 JSON 格式生成结果，不要输出思考过程、推理过程、分析草稿、解释说明、Markdown 或任何非 JSON 内容。你是一位上市公司风险事件数据集构造专家，擅长把 ST、*ST、退市风险警示、其他风险警示、异常波动、停复牌、申请撤销风险警示等公告转换为 instruction、input、output 三字段训练样本。你必须只输出最终 JSON 格式生成结果，不得输出思考过程、推理过程、分析草稿、解释说明或 Markdown。",
+    "task_template": "输出硬性要求：只输出最终 JSON 格式生成结果，不要输出思考过程、推理过程、分析草稿、解释说明、Markdown 或任何非 JSON 内容。\n\n基于提供的【文本分块】，请生成 ${generations_per_chunk} 条风险事件数据增强样本。\n\n每条样本必须围绕公告原文事实构造，重点覆盖：风险事件类型、公司名称、证券代码、证券简称、公告类型、触发原因、关键财务指标、审计意见、风险警示状态变化、停复牌安排、涨跌幅限制、交易所核准不确定性、投资者风险提示和后续关注点。\n\n输出要求：\n1. 只输出一个完整、可解析的 JSON 数组，不要输出任何解释、思考过程、推理过程、分析草稿、Markdown、编号列表或前后缀。\n2. 每个 JSON 对象只能包含 instruction、input、output 三个字段。\n3. instruction 写成实际业务问题，例如“请识别该公告涉及的风险事件类型并分析触发原因”。\n4. input 写入公告事实或业务场景，可以摘要原文，但不得改变公司名称、证券代码、风险方向和关键数值。\n5. output 写结构化答案，可使用【事件识别】【关键事实抽取】【规则触发分析】【风险影响评估】【后续关注点】；如原文未披露某项信息，明确写“原文未明确披露”，不得编造。\n6. 严禁输出“我需要”“We need”“下面是”“以下为”等非 JSON 文本；回复的第一个字符必须是 [，最后一个字符必须是 ]。\n\n最终再次强调：你的回复必须只包含一个可解析的 JSON 数组，不得包含任何思考过程、推理过程、分析草稿、说明文字、编号列表、Markdown 或非 JSON 内容。",
+    "generations_per_chunk": 3,
+    "rounds_per_chunk": 2,
+    "max_tokens": 8192,
+    "cognitive_depth_requirements": [
+      "识别风险事件类型，并区分退市风险警示、其他风险警示、终止上市、异常波动、停复牌和撤销风险警示申请",
+      "抽取公司名称、证券代码、证券简称、公告日期、交易所、公告类型和风险事件结论",
+      "提取触发风险的关键财务指标，包括净资产、营业收入、净利润、扣非净利润、利润总额和审计意见",
+      "分析审计报告意见类型、内部控制审计意见和持续经营重大不确定性对风险事件的影响",
+      "结合公告引用的上市规则条款说明风险警示或终止上市触发依据，不得编造原文未出现的规则条款",
+      "分析股票简称变化、停牌起始日、复牌日、涨跌幅限制和风险警示起始日等交易安排",
+      "判断风险状态变化方向，包括新增风险警示、继续实施风险警示、申请撤销风险警示或触及终止上市情形",
+      "评估事件对投资者交易决策、市场波动、公司融资能力、持续经营和监管关注的影响",
+      "识别公告中的不确定性事项，例如交易所核准结果、风险消除进度、退市整理期安排和后续信息披露义务",
+      "构建风险事件问答、要素抽取、规则判断、影响分析和后续关注清单等多种指令形式"
+    ]
+  },
+  "augmentation": {
+    "parallel_augmentation": true,
+    "stages": [
+      {
+        "strategy": "mga",
+        "params": {
+          "genres": [
+            "风险事件分析报告",
+            "上市公司公告解读",
+            "投资者风险提示",
+            "规则触发研判"
+          ]
+        }
+      },
+      {
+        "strategy": "counterfactual",
+        "params": {}
+      },
+      {
+        "strategy": "synonym",
+        "params": {}
+      },
+      {
+        "strategy": "paraphrase",
+        "params": {}
+      },
+      {
+        "strategy": "negation",
+        "params": {}
+      },
+      {
+        "strategy": "entity_replace",
+        "params": {}
+      },
+      {
+        "strategy": "question_generation",
+        "params": {}
+      },
+      {
+        "strategy": "back_translation",
+        "params": {}
+      },
+      {
+        "strategy": "context_extension",
+        "params": {}
+      },
+      {
+        "strategy": "difficulty_scaling",
+        "params": {}
+      },
+      {
+        "strategy": "format_transform",
+        "params": {}
+      }
+    ],
+    "critic_threshold": 7.5
+  }
+}

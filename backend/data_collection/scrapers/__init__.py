@@ -8,32 +8,23 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-from data_collection.scrapers.risk_event_scraper import (
-    run_risk_event_demo,
-    run_risk_event_scraper,
-)
+from data_collection.scrapers.risk_event_scraper import run_risk_event_scraper
 
 SCRAPER_REGISTRY = {
     "risk_event": run_risk_event_scraper,
 }
 
-DEMO_SCRAPER_REGISTRY = {
-    "risk_event": run_risk_event_demo,
-}
-
 # risk_sentiment scraper — optional
 try:
     from data_collection.scrapers.risk_sentiment_scraper import (
-        run_risk_sentiment_demo,
         run_risk_sentiment_scraper,
     )
     SCRAPER_REGISTRY["risk_sentiment"] = run_risk_sentiment_scraper
-    DEMO_SCRAPER_REGISTRY["risk_sentiment"] = run_risk_sentiment_demo
 except ImportError:
     logger.info("risk_sentiment_scraper not available (file missing)")
 
 __all__ = [
     "run_risk_event_scraper",
+    "run_risk_sentiment_scraper",
     "SCRAPER_REGISTRY",
-    "DEMO_SCRAPER_REGISTRY",
 ]

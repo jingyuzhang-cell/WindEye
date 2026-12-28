@@ -1,6 +1,6 @@
 export default {
   'pages.layouts.userLayout.title':
-    'WindEye 风瞳 — 资本市场风险传导监控平台',
+    '资本市场风险协同监管与可信安全评测工具',
   'pages.login.accountLogin.tab': '账户密码登录',
   'pages.login.accountLogin.errorMessage':
     '错误的用户名和密码(admin/ant.design)',
